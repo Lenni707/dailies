@@ -22,7 +22,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY --from=builder /build/target/release/dailies-server /usr/local/bin/dailies-server
-COPY --chown=dailies:dailies index.html style.css app.js manifest.webmanifest /app/static/
+COPY --chown=dailies:dailies index.html account.html style.css app.js account.js manifest.webmanifest /app/static/
 COPY --chown=dailies:dailies icons /app/static/icons
 
 USER dailies

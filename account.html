@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Account · Dailies</title>
+  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="account-page">
+    <header class="account-header">
+      <div>
+        <h1>Account</h1>
+        <p class="date">Sync progress across devices &amp; mobile app</p>
+      </div>
+      <a class="ghost" href="index.html">← Back</a>
+    </header>
+
+    <section class="account-card" id="authView">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="filter-pill active" id="tabLogin" role="tab" aria-selected="true">Sign in</button>
+        <button type="button" class="filter-pill" id="tabRegister" role="tab" aria-selected="false">Create account</button>
+      </div>
+      <form id="authForm" class="add-form auth-form">
+        <div id="serverUrlWrap" hidden>
+          <label class="field-label" for="serverUrlInput">Sync server</label>
+          <input id="serverUrlInput" name="serverUrl" type="url" placeholder="https://dailies.okoloki.com" autocomplete="url">
+        </div>
+        <input id="authUsername" name="username" placeholder="Username" required minlength="3" maxlength="32" autocomplete="username">
+        <input id="authPassword" name="password" type="password" placeholder="Password (min 8 chars)" required minlength="8" maxlength="128" autocomplete="current-password">
+        <div class="form-row">
+          <span class="note" id="authNote"></span>
+          <button class="primary" id="authSubmit" type="submit">Sign in</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="account-card" id="signedInView" hidden>
+      <div class="sync-user-row">
+        <span class="sync-dot" id="pageSyncDot"></span>
+        <strong id="signedInUser"></strong>
+        <span class="sync-status-text" id="syncStatusText">Synced</span>
+      </div>
+      <p class="sync-meta" id="syncMeta"></p>
+      <div class="sync-actions">
+        <button type="button" class="ghost" id="syncNowBtn">Sync now</button>
+        <button type="button" class="remove" id="logoutBtn">Sign out</button>
+      </div>
+    </section>
+
+    <section class="account-card backup-section">
+      <h3>Export &amp; Import progress</h3>
+      <p class="backup-hint">Export your current cookie/local progress to back it up or import it into your synced account.</p>
+      <div class="backup-actions">
+        <button type="button" class="ghost" id="exportFileBtn">Download .json</button>
+        <button type="button" class="ghost" id="exportCopyBtn">Copy backup</button>
+      </div>
+      <div class="import-box">
+        <textarea id="importInput" rows="4" placeholder="Paste a backup JSON, raw dailies cookie (document.cookie), or progress string (2.…)"></textarea>
+        <div class="import-controls">
+          <label class="merge-check">
+            <input type="checkbox" id="importMerge" checked>
+            <span>Merge with existing</span>
+          </label>
+          <div class="import-btns">
+            <label class="ghost file-btn">
+              Load file
+              <input type="file" id="importFile" accept=".json,.txt,application/json,text/plain" hidden>
+            </label>
+            <button type="button" class="primary" id="importApplyBtn">Import</button>
+          </div>
+        </div>
+        <span class="note" id="backupNote"></span>
+      </div>
+      <details class="cookie-tip">
+        <summary>Moving from GitHub Pages?</summary>
+        <p>On <code>lenni707.github.io/dailies</code>, open DevTools console, run <code>copy(document.cookie)</code>, then paste it above and click <strong>Import</strong> (or use Download .json once updated).</p>
+      </details>
+    </section>
+  </main>
+
+  <script src="account.js"></script>
+</body>
+</html>

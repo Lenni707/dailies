@@ -24,7 +24,7 @@ abstract class CopyWeb : DefaultTask() {
 
 val web = rootDir.parentFile
 val copyWeb = tasks.register<CopyWeb>("copyWeb") {
-    files.from(listOf("index.html", "style.css", "app.js", "manifest.webmanifest").map { web.resolve(it) })
+    files.from(listOf("index.html", "account.html", "style.css", "app.js", "account.js", "manifest.webmanifest").map { web.resolve(it) })
     icons.set(web.resolve("icons"))
     out.set(layout.buildDirectory.dir("generated/web"))
 }

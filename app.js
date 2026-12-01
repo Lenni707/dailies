@@ -83,6 +83,7 @@ function loadGames() {
 }
 
 let suppressSyncPush = false;
+let syncReady = false;
 
 function saveGames() {
   const json = JSON.stringify(cfg);
@@ -91,7 +92,7 @@ function saveGames() {
     writeCookie(b64(json), GAMES_COOKIE);
     try { localStorage.setItem(GAMES_LS, json); } catch {}
   }
-  if (!suppressSyncPush && typeof scheduleSyncPush === "function") scheduleSyncPush();
+  if (syncReady && !suppressSyncPush) scheduleSyncPush();
 }
 
 let cfg = loadGames();
@@ -133,7 +134,7 @@ function save(days) {
     writeCookie(val);
     try { localStorage.setItem(LS, val); } catch {}
   }
-  if (!suppressSyncPush && typeof scheduleSyncPush === "function") scheduleSyncPush();
+  if (syncReady && !suppressSyncPush) scheduleSyncPush();
 }
 
 let days = load();
@@ -179,7 +180,7 @@ function saveScores() {
   try {
     if (json.length < 2800) writeCookie(b64(json), SCORES_COOKIE);
   } catch {}
-  if (!suppressSyncPush && typeof scheduleSyncPush === "function") scheduleSyncPush();
+  if (syncReady && !suppressSyncPush) scheduleSyncPush();
 }
 
 let scores = loadScores();
@@ -1456,7 +1457,7 @@ setInterval(refresh, 60_000);
 if (!NATIVE && /Android/i.test(navigator.userAgent)) $("android").hidden = false;
 if (NATIVE) document.documentElement.classList.add("native");
 
-/* ---------- account, sync & backup ---------- */
+/* ---------- background sync ---------- */
 const DEFAULT_SYNC_SERVER = "https://dailies.okoloki.com";
 const SYNC_LS = "dailies:sync";
 const isSameOriginBackend =
@@ -1500,11 +1501,10 @@ function saveSyncConfig(next) {
 
 let syncCfg = loadSyncConfig();
 let currentUser = syncCfg.username ? { username: syncCfg.username } : null;
-let authMode = "login";
 let syncTimer = null;
 let syncInFlight = false;
 let lastSyncedSnapshot = "";
-let lastSyncedAt = 0;
+syncReady = true;
 
 function apiBase() {
   if (isSameOriginBackend) return "";
@@ -1544,29 +1544,17 @@ async function apiFetch(path, opts = {}) {
   return data;
 }
 
-function setSyncIndicator(state, text) {
+function setSyncIndicator(state) {
   const dot = $("syncDot");
   const label = $("accountBtnLabel");
-  const statusEl = $("syncStatusText");
-  const metaEl = $("syncMeta");
+  if (!dot || !label) return;
   if (currentUser) {
     dot.hidden = false;
     dot.className = "sync-dot" + (state === "syncing" ? " syncing" : state === "error" ? " error" : "");
     label.textContent = currentUser.username;
-    $("authView").hidden = true;
-    $("signedInView").hidden = false;
-    $("signedInUser").textContent = currentUser.username;
-    if (statusEl) statusEl.textContent = text || (state === "syncing" ? "Syncing…" : state === "error" ? "Offline" : "Synced");
-    if (metaEl) {
-      const host = isSameOriginBackend ? location.host : apiBase().replace(/^https?:\/\//, "");
-      const when = lastSyncedAt ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Connected";
-      metaEl.textContent = `${when} · ${host}`;
-    }
   } else {
     dot.hidden = true;
-    label.textContent = "Sync & Backup";
-    $("authView").hidden = false;
-    $("signedInView").hidden = true;
+    label.textContent = "Account";
   }
 }
 
@@ -1612,7 +1600,6 @@ function applyRemoteState(data) {
       } catch {}
     }
     lastSyncedSnapshot = localSnapshotKey();
-    lastSyncedAt = Date.now();
   } finally {
     suppressSyncPush = false;
   }
@@ -1628,7 +1615,7 @@ function scheduleSyncPush() {
 async function syncPush(merge = false) {
   if (!currentUser || syncInFlight) return;
   syncInFlight = true;
-  setSyncIndicator("syncing", "Syncing…");
+  setSyncIndicator("syncing");
   try {
     const snap = localSnapshotObj();
     const res = await apiFetch("/api/sync", {
@@ -1641,14 +1628,14 @@ async function syncPush(merge = false) {
       }),
     });
     applyRemoteState(res);
-    setSyncIndicator("ok", "Synced");
+    setSyncIndicator("ok");
   } catch (err) {
     if (err.status === 401) {
       currentUser = null;
       saveSyncConfig({ ...syncCfg, token: "", username: "" });
       setSyncIndicator("off");
     } else {
-      setSyncIndicator("error", "Offline");
+      setSyncIndicator("error");
     }
   } finally {
     syncInFlight = false;
@@ -1658,18 +1645,18 @@ async function syncPush(merge = false) {
 async function syncPull() {
   if (!currentUser || syncInFlight) return;
   syncInFlight = true;
-  setSyncIndicator("syncing", "Syncing…");
+  setSyncIndicator("syncing");
   try {
     const res = await apiFetch("/api/sync", { method: "GET" });
     applyRemoteState(res);
-    setSyncIndicator("ok", "Synced");
+    setSyncIndicator("ok");
   } catch (err) {
     if (err.status === 401) {
       currentUser = null;
       saveSyncConfig({ ...syncCfg, token: "", username: "" });
       setSyncIndicator("off");
     } else {
-      setSyncIndicator("error", "Offline");
+      setSyncIndicator("error");
     }
   } finally {
     syncInFlight = false;
@@ -1686,24 +1673,16 @@ function syncOnRefresh() {
 }
 
 async function initSync() {
-  if (!isSameOriginBackend) {
-    $("serverUrlWrap").hidden = false;
-    $("serverUrlInput").value = syncCfg.serverUrl || DEFAULT_SYNC_SERVER;
-  }
   setSyncIndicator(currentUser ? "syncing" : "off");
   if (!isSameOriginBackend && !syncCfg.token) return;
   try {
     const me = await apiFetch("/api/auth/me", { method: "GET" });
-    if (me && me.signup_enabled === false) {
-      $("tabRegister").hidden = true;
-    }
     if (me && me.user) {
       currentUser = me.user;
       if (syncCfg.username !== me.user.username) {
         saveSyncConfig({ ...syncCfg, username: me.user.username });
       }
-      setSyncIndicator("syncing", "Syncing…");
-      // Merge on initial load so any offline/widget plays are never lost
+      setSyncIndicator("syncing");
       const hasLocal = days.size > 0 || Object.keys(scores).length > 0;
       if (hasLocal) await syncPush(true);
       else await syncPull();
@@ -1715,286 +1694,9 @@ async function initSync() {
       setSyncIndicator("off");
     }
   } catch {
-    if (currentUser) setSyncIndicator("error", "Offline");
+    if (currentUser) setSyncIndicator("error");
   }
 }
-
-/* ---------- account modal UI ---------- */
-const accountModal = $("accountModal");
-
-function setAuthMode(mode) {
-  authMode = mode;
-  $("tabLogin").classList.toggle("active", mode === "login");
-  $("tabRegister").classList.toggle("active", mode === "register");
-  $("tabLogin").setAttribute("aria-selected", String(mode === "login"));
-  $("tabRegister").setAttribute("aria-selected", String(mode === "register"));
-  $("authSubmit").textContent = mode === "login" ? "Sign in" : "Create account";
-  $("authPassword").autocomplete = mode === "login" ? "current-password" : "new-password";
-  $("authNote").textContent = "";
-}
-
-$("accountBtn").addEventListener("click", () => {
-  $("authNote").textContent = "";
-  $("backupNote").textContent = "";
-  accountModal.showModal();
-});
-$("closeAccount").addEventListener("click", () => accountModal.close());
-accountModal.addEventListener("click", (e) => { if (e.target === accountModal) accountModal.close(); });
-$("tabLogin").addEventListener("click", () => setAuthMode("login"));
-$("tabRegister").addEventListener("click", () => setAuthMode("register"));
-
-$("authForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const note = $("authNote");
-  const btn = $("authSubmit");
-  if (!isSameOriginBackend) {
-    const rawUrl = ($("serverUrlInput").value || DEFAULT_SYNC_SERVER).trim().replace(/\/+$/, "");
-    if (!/^https?:\/\//i.test(rawUrl)) {
-      note.textContent = "Server URL must start with https:// or http://";
-      return;
-    }
-    saveSyncConfig({ ...syncCfg, serverUrl: rawUrl });
-  }
-  const username = $("authUsername").value.trim();
-  const password = $("authPassword").value;
-  note.textContent = authMode === "login" ? "Signing in…" : "Creating account…";
-  btn.disabled = true;
-  try {
-    const device = NATIVE ? "Android App" : "Web Browser";
-    const endpoint = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
-    const res = await apiFetch(endpoint, {
-      method: "POST",
-      body: JSON.stringify({ username, password, device_name: device }),
-    });
-    currentUser = res.user;
-    saveSyncConfig({
-      serverUrl: syncCfg.serverUrl,
-      token: isSameOriginBackend ? "" : (res.token || ""),
-      username: res.user.username,
-    });
-    $("authPassword").value = "";
-    note.textContent = "";
-    setSyncIndicator("syncing", "Syncing…");
-    const hasLocal = days.size > 0 || Object.keys(scores).length > 0;
-    if (hasLocal) await syncPush(true);
-    else await syncPull();
-  } catch (err) {
-    note.textContent = err.message || "Authentication failed.";
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-$("syncNowBtn").addEventListener("click", () => syncPush(true));
-
-$("logoutBtn").addEventListener("click", async () => {
-  try { await apiFetch("/api/auth/logout", { method: "POST" }); } catch {}
-  currentUser = null;
-  lastSyncedSnapshot = "";
-  lastSyncedAt = 0;
-  saveSyncConfig({ serverUrl: syncCfg.serverUrl, token: "", username: "" });
-  setSyncIndicator("off");
-});
-
-/* ---------- export & import (cookie / JSON / progress string) ---------- */
-function buildBackupObject() {
-  return {
-    format: "dailies-backup",
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    progress: encode(days),
-    games: cfg,
-    scores: { ...scores, wordle: wordleBoards },
-  };
-}
-
-$("exportFileBtn").addEventListener("click", () => {
-  const json = JSON.stringify(buildBackupObject(), null, 2);
-  const blob = new Blob([json], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  const d = new Date();
-  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  a.href = url;
-  a.download = `dailies-backup-${stamp}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  $("backupNote").textContent = "Backup downloaded.";
-});
-
-$("exportCopyBtn").addEventListener("click", async () => {
-  const json = JSON.stringify(buildBackupObject());
-  try {
-    await navigator.clipboard.writeText(json);
-    $("backupNote").textContent = "Backup copied to clipboard.";
-  } catch {
-    $("importInput").value = json;
-    $("importInput").select();
-    $("backupNote").textContent = "Placed backup in the box below — copy it manually.";
-  }
-});
-
-function parseCookieBundle(raw) {
-  const cookies = {};
-  for (const part of raw.split(";")) {
-    const eq = part.indexOf("=");
-    if (eq < 0) continue;
-    const k = part.slice(0, eq).trim();
-    const v = part.slice(eq + 1).trim();
-    if (k) {
-      try { cookies[k] = decodeURIComponent(v); } catch { cookies[k] = v; }
-    }
-  }
-  const out = {};
-  if (cookies[COOKIE] && cookies[COOKIE].startsWith("2.")) out.progress = cookies[COOKIE];
-  if (cookies[GAMES_COOKIE]) {
-    try { out.games = JSON.parse(unb64(cookies[GAMES_COOKIE])); } catch {}
-  }
-  if (cookies[SCORES_COOKIE]) {
-    try { out.scores = JSON.parse(unb64(cookies[SCORES_COOKIE])); } catch {}
-  }
-  return Object.keys(out).length ? out : null;
-}
-
-function parseImportPayload(raw) {
-  const text = (raw || "").trim();
-  if (!text) return null;
-
-  // 1. JSON backup
-  if (text.startsWith("{")) {
-    const obj = JSON.parse(text);
-    const out = {};
-    if (typeof obj.progress === "string") out.progress = obj.progress;
-    if (obj.games) {
-      out.games = typeof obj.games === "string" ? JSON.parse(obj.games) : obj.games;
-    }
-    if (obj.scores) {
-      out.scores = typeof obj.scores === "string" ? JSON.parse(obj.scores) : obj.scores;
-    }
-    if (out.progress !== undefined || out.games || out.scores) return out;
-  }
-
-  // 2. Raw v2 progress string (e.g. "2.fm0.1.vvv...")
-  if (/^2\.[0-9a-z]+\.\d+\.[0-9a-v]+$/i.test(text)) {
-    return { progress: text };
-  }
-
-  // 3. Raw document.cookie string
-  if (text.includes("=")) {
-    const parsed = parseCookieBundle(text);
-    if (parsed) return parsed;
-  }
-
-  return null;
-}
-
-async function applyImportData(parsed, merge) {
-  let importedDays = 0;
-  let importedScores = 0;
-
-  suppressSyncPush = true;
-  try {
-    if (parsed.games && Array.isArray(parsed.games.games)) {
-      if (merge) {
-        const seen = new Set(cfg.games.map((g) => g.bit));
-        for (const g of parsed.games.games) {
-          if (typeof g.bit === "number" && !seen.has(g.bit)) {
-            cfg.games.push(g);
-            seen.add(g.bit);
-          }
-        }
-        const maxBit = Math.max(-1, ...cfg.games.map((g) => g.bit));
-        cfg.next = Math.max(cfg.next || 0, parsed.games.next || 0, maxBit + 1);
-      } else {
-        cfg = parsed.games;
-      }
-      GAMES = cfg.games;
-      saveGames();
-      buildList();
-    }
-
-    if (typeof parsed.progress === "string" && parsed.progress.trim()) {
-      const incDays = decode(parsed.progress.trim());
-      importedDays = incDays.size;
-      if (merge) {
-        for (const [d, m] of incDays) days.set(d, (days.get(d) || 0) | m);
-      } else {
-        days = incDays;
-      }
-      save(days);
-    }
-
-    if (parsed.scores && typeof parsed.scores === "object") {
-      const { wordle = {}, ...dayScores } = parsed.scores;
-      if (merge) {
-        for (const [d, map] of Object.entries(dayScores)) {
-          if (!map || typeof map !== "object") continue;
-          if (!scores[d]) scores[d] = {};
-          for (const [bit, val] of Object.entries(map)) {
-            if (typeof val === "string" && val.trim()) {
-              scores[d][bit] = val;
-              importedScores++;
-            }
-          }
-        }
-        if (wordle && typeof wordle === "object") {
-          for (const [d, map] of Object.entries(wordle)) {
-            if (!map || typeof map !== "object") continue;
-            if (!wordleBoards[d]) wordleBoards[d] = {};
-            for (const [bit, board] of Object.entries(map)) {
-              wordleBoards[d][bit] = board;
-            }
-          }
-        }
-      } else {
-        scores = dayScores;
-        wordleBoards = wordle && typeof wordle === "object" ? wordle : {};
-        importedScores = Object.values(dayScores).reduce((n, m) => n + Object.keys(m || {}).length, 0);
-      }
-      saveScores();
-    }
-  } finally {
-    suppressSyncPush = false;
-  }
-
-  render();
-  if (currentUser) await syncPush(merge);
-  return { importedDays, importedScores };
-}
-
-$("importFile").addEventListener("change", async (e) => {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  const text = await file.text();
-  $("importInput").value = text;
-  $("backupNote").textContent = `Loaded ${file.name}. Click Import to apply.`;
-  e.target.value = "";
-});
-
-$("importApplyBtn").addEventListener("click", async () => {
-  const note = $("backupNote");
-  const raw = $("importInput").value;
-  if (!raw.trim()) {
-    note.textContent = "Paste a backup or load a .json file first.";
-    return;
-  }
-  try {
-    const parsed = parseImportPayload(raw);
-    if (!parsed) {
-      note.textContent = "Unrecognized format. Paste backup JSON, document.cookie, or progress string.";
-      return;
-    }
-    const merge = $("importMerge").checked;
-    const { importedDays, importedScores } = await applyImportData(parsed, merge);
-    $("importInput").value = "";
-    const parts = [];
-    if (importedDays) parts.push(`${importedDays} day${importedDays === 1 ? "" : "s"}`);
-    if (importedScores) parts.push(`${importedScores} score${importedScores === 1 ? "" : "s"}`);
-    note.textContent = `Imported ${parts.length ? parts.join(" & ") : "data"}${currentUser ? " and synced to your account." : "."}`;
-  } catch (err) {
-    note.textContent = `Import failed: ${err.message}`;
-  }
-});
 
 buildList();
 render();

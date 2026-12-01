@@ -1002,6 +1002,23 @@ a.ghost[hidden] { display: none; }
 .sync-dot.error { background: #d64545; }
 
 .account-modal { max-width: 440px; }
+.account-page {
+  display: grid;
+  gap: 16px;
+}
+.account-header {
+  align-items: center;
+  margin-bottom: 12px;
+}
+.account-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+.account-card[hidden] { display: none; }
 .account-section {
   display: grid;
   gap: 10px;
