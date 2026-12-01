@@ -1,3 +1,7 @@
 .git
 .github
+android
+server/target
+server/data
 *.md
+deploy.sh

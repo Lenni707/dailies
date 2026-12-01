@@ -21,7 +21,11 @@ class OpenGameActivity : Activity() {
             } catch (_: Exception) {
             }
             val app = applicationContext
-            CoroutineScope(Dispatchers.Default).launch { refreshWidgets(app) }
+            CoroutineScope(Dispatchers.IO).launch {
+                refreshWidgets(app)
+                Store.syncWithServer(app, pushLocal = true)
+                refreshWidgets(app)
+            }
         }
         finish()
     }

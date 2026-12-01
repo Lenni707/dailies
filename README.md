@@ -30,10 +30,18 @@ All five sites send `X-Frame-Options: DENY` or `frame-ancestors 'none'`, so brow
 ## Run locally
 
 ```sh
-docker build -t dailies . && docker run --rm -p 8080:80 dailies
-# or just
+docker build -t dailies . && docker run --rm -p 8080:8080 -v dailies_data:/data -e COOKIE_SECURE=false dailies
+# or static-only (no sync backend):
 python3 -m http.server 8080
 ```
+
+## Sync & self-hosting (Rust + SQLite)
+
+The `server/` directory contains a lightweight Rust (Axum + SQLite + Argon2id) backend that serves the web app and syncs progress, custom games, scores, and Wordle boards across browsers and the Android app (including home-screen widgets).
+
+- **Account & Sync**: Click **Sync & Backup** in the footer to sign in or create an account.
+- **Export / Import**: Export your current cookie/local progress as `.json` or copy it, then import (merge or replace) into your account. You can also paste raw `document.cookie` output from `lenni707.github.io/dailies`.
+- **Deploy**: Run `./deploy.sh` to build the `linux/amd64` container locally and deploy it to the server via Docker Compose. Set `ALLOW_SIGNUP=false` in `docker-compose.yml` once your account is created to close new registrations.
 
 ## Add a game
 

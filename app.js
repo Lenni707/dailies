@@ -82,11 +82,16 @@ function loadGames() {
   return { next: DEFAULT_GAMES.length, games: DEFAULT_GAMES.map((g) => ({ ...g })) };
 }
 
+let suppressSyncPush = false;
+
 function saveGames() {
   const json = JSON.stringify(cfg);
-  if (NATIVE) { NATIVE.saveGames(json); return; }
-  writeCookie(b64(json), GAMES_COOKIE);
-  try { localStorage.setItem(GAMES_LS, json); } catch {}
+  if (NATIVE) { NATIVE.saveGames(json); }
+  else {
+    writeCookie(b64(json), GAMES_COOKIE);
+    try { localStorage.setItem(GAMES_LS, json); } catch {}
+  }
+  if (!suppressSyncPush && typeof scheduleSyncPush === "function") scheduleSyncPush();
 }
 
 let cfg = loadGames();
@@ -123,9 +128,12 @@ function migrateV1(days) {
 
 function save(days) {
   const val = encode(days);
-  if (NATIVE) { NATIVE.save(val); return; }
-  writeCookie(val);
-  try { localStorage.setItem(LS, val); } catch {}
+  if (NATIVE) { NATIVE.save(val); }
+  else {
+    writeCookie(val);
+    try { localStorage.setItem(LS, val); } catch {}
+  }
+  if (!suppressSyncPush && typeof scheduleSyncPush === "function") scheduleSyncPush();
 }
 
 let days = load();
@@ -171,6 +179,7 @@ function saveScores() {
   try {
     if (json.length < 2800) writeCookie(b64(json), SCORES_COOKIE);
   } catch {}
+  if (!suppressSyncPush && typeof scheduleSyncPush === "function") scheduleSyncPush();
 }
 
 let scores = loadScores();
@@ -1437,6 +1446,7 @@ function refresh() {
     lastDay = today();
   }
   render();
+  if (typeof syncOnRefresh === "function") syncOnRefresh();
 }
 window.dailiesRefresh = refresh;
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -1446,5 +1456,546 @@ setInterval(refresh, 60_000);
 if (!NATIVE && /Android/i.test(navigator.userAgent)) $("android").hidden = false;
 if (NATIVE) document.documentElement.classList.add("native");
 
+/* ---------- account, sync & backup ---------- */
+const DEFAULT_SYNC_SERVER = "https://dailies.okoloki.com";
+const SYNC_LS = "dailies:sync";
+const isSameOriginBackend =
+  !NATIVE &&
+  (location.protocol === "http:" || location.protocol === "https:") &&
+  location.hostname !== "lenni707.github.io";
+
+function loadSyncConfig() {
+  let raw = "";
+  if (NATIVE && typeof NATIVE.loadSyncConfig === "function") {
+    try { raw = NATIVE.loadSyncConfig() || ""; } catch {}
+  }
+  if (!raw) {
+    try { raw = localStorage.getItem(SYNC_LS) || ""; } catch {}
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      return {
+        serverUrl: parsed.serverUrl || DEFAULT_SYNC_SERVER,
+        token: parsed.token || "",
+        username: parsed.username || "",
+      };
+    }
+  } catch {}
+  return { serverUrl: DEFAULT_SYNC_SERVER, token: "", username: "" };
+}
+
+function saveSyncConfig(next) {
+  syncCfg = {
+    serverUrl: (next.serverUrl || DEFAULT_SYNC_SERVER).replace(/\/+$/, ""),
+    token: next.token || "",
+    username: next.username || "",
+  };
+  const json = JSON.stringify(syncCfg);
+  if (NATIVE && typeof NATIVE.saveSyncConfig === "function") {
+    try { NATIVE.saveSyncConfig(json); } catch {}
+  }
+  try { localStorage.setItem(SYNC_LS, json); } catch {}
+}
+
+let syncCfg = loadSyncConfig();
+let currentUser = syncCfg.username ? { username: syncCfg.username } : null;
+let authMode = "login";
+let syncTimer = null;
+let syncInFlight = false;
+let lastSyncedSnapshot = "";
+let lastSyncedAt = 0;
+
+function apiBase() {
+  if (isSameOriginBackend) return "";
+  return (syncCfg.serverUrl || DEFAULT_SYNC_SERVER).replace(/\/+$/, "");
+}
+
+function localSnapshotObj() {
+  return {
+    progress: encode(days),
+    games: JSON.stringify(cfg),
+    scores: JSON.stringify({ ...scores, wordle: wordleBoards }),
+  };
+}
+
+function localSnapshotKey() {
+  const s = localSnapshotObj();
+  return `${s.progress}|${s.games}|${s.scores}`;
+}
+
+async function apiFetch(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  if (syncCfg.token) headers["Authorization"] = `Bearer ${syncCfg.token}`;
+  const res = await fetch(`${apiBase()}${path}`, {
+    ...opts,
+    headers,
+    credentials: isSameOriginBackend ? "include" : "omit",
+  });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) {
+    const msg = (data && data.error) || `Request failed (${res.status})`;
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function setSyncIndicator(state, text) {
+  const dot = $("syncDot");
+  const label = $("accountBtnLabel");
+  const statusEl = $("syncStatusText");
+  const metaEl = $("syncMeta");
+  if (currentUser) {
+    dot.hidden = false;
+    dot.className = "sync-dot" + (state === "syncing" ? " syncing" : state === "error" ? " error" : "");
+    label.textContent = currentUser.username;
+    $("authView").hidden = true;
+    $("signedInView").hidden = false;
+    $("signedInUser").textContent = currentUser.username;
+    if (statusEl) statusEl.textContent = text || (state === "syncing" ? "Syncing…" : state === "error" ? "Offline" : "Synced");
+    if (metaEl) {
+      const host = isSameOriginBackend ? location.host : apiBase().replace(/^https?:\/\//, "");
+      const when = lastSyncedAt ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Connected";
+      metaEl.textContent = `${when} · ${host}`;
+    }
+  } else {
+    dot.hidden = true;
+    label.textContent = "Sync & Backup";
+    $("authView").hidden = false;
+    $("signedInView").hidden = true;
+  }
+}
+
+function applyRemoteState(data) {
+  if (!data) return;
+  let changed = false;
+  suppressSyncPush = true;
+  try {
+    if (typeof data.games === "string" && data.games.trim()) {
+      try {
+        const parsedGames = JSON.parse(data.games);
+        if (Array.isArray(parsedGames.games) && JSON.stringify(parsedGames) !== JSON.stringify(cfg)) {
+          cfg = parsedGames;
+          GAMES = cfg.games;
+          saveGames();
+          buildList();
+          changed = true;
+        }
+      } catch {}
+    }
+    if (typeof data.progress === "string") {
+      const remoteDays = decode(data.progress);
+      if (encode(remoteDays) !== encode(days)) {
+        days = remoteDays;
+        save(days);
+        changed = true;
+      }
+    }
+    if (typeof data.scores === "string" && data.scores.trim()) {
+      try {
+        const parsed = JSON.parse(data.scores);
+        if (parsed && typeof parsed === "object") {
+          const { wordle = {}, ...dayScores } = parsed;
+          const nextJson = JSON.stringify({ ...dayScores, wordle: wordle || {} });
+          const curJson = JSON.stringify({ ...scores, wordle: wordleBoards });
+          if (nextJson !== curJson) {
+            scores = dayScores;
+            wordleBoards = wordle && typeof wordle === "object" ? wordle : {};
+            saveScores();
+            changed = true;
+          }
+        }
+      } catch {}
+    }
+    lastSyncedSnapshot = localSnapshotKey();
+    lastSyncedAt = Date.now();
+  } finally {
+    suppressSyncPush = false;
+  }
+  if (changed) render();
+}
+
+function scheduleSyncPush() {
+  if (!currentUser) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { syncPush(false); }, 450);
+}
+
+async function syncPush(merge = false) {
+  if (!currentUser || syncInFlight) return;
+  syncInFlight = true;
+  setSyncIndicator("syncing", "Syncing…");
+  try {
+    const snap = localSnapshotObj();
+    const res = await apiFetch("/api/sync", {
+      method: "PUT",
+      body: JSON.stringify({
+        progress: snap.progress,
+        games: snap.games,
+        scores: snap.scores,
+        merge,
+      }),
+    });
+    applyRemoteState(res);
+    setSyncIndicator("ok", "Synced");
+  } catch (err) {
+    if (err.status === 401) {
+      currentUser = null;
+      saveSyncConfig({ ...syncCfg, token: "", username: "" });
+      setSyncIndicator("off");
+    } else {
+      setSyncIndicator("error", "Offline");
+    }
+  } finally {
+    syncInFlight = false;
+  }
+}
+
+async function syncPull() {
+  if (!currentUser || syncInFlight) return;
+  syncInFlight = true;
+  setSyncIndicator("syncing", "Syncing…");
+  try {
+    const res = await apiFetch("/api/sync", { method: "GET" });
+    applyRemoteState(res);
+    setSyncIndicator("ok", "Synced");
+  } catch (err) {
+    if (err.status === 401) {
+      currentUser = null;
+      saveSyncConfig({ ...syncCfg, token: "", username: "" });
+      setSyncIndicator("off");
+    } else {
+      setSyncIndicator("error", "Offline");
+    }
+  } finally {
+    syncInFlight = false;
+  }
+}
+
+function syncOnRefresh() {
+  if (!currentUser) return;
+  if (lastSyncedSnapshot && localSnapshotKey() !== lastSyncedSnapshot) {
+    syncPush(true);
+  } else {
+    syncPull();
+  }
+}
+
+async function initSync() {
+  if (!isSameOriginBackend) {
+    $("serverUrlWrap").hidden = false;
+    $("serverUrlInput").value = syncCfg.serverUrl || DEFAULT_SYNC_SERVER;
+  }
+  setSyncIndicator(currentUser ? "syncing" : "off");
+  if (!isSameOriginBackend && !syncCfg.token) return;
+  try {
+    const me = await apiFetch("/api/auth/me", { method: "GET" });
+    if (me && me.signup_enabled === false) {
+      $("tabRegister").hidden = true;
+    }
+    if (me && me.user) {
+      currentUser = me.user;
+      if (syncCfg.username !== me.user.username) {
+        saveSyncConfig({ ...syncCfg, username: me.user.username });
+      }
+      setSyncIndicator("syncing", "Syncing…");
+      // Merge on initial load so any offline/widget plays are never lost
+      const hasLocal = days.size > 0 || Object.keys(scores).length > 0;
+      if (hasLocal) await syncPush(true);
+      else await syncPull();
+    } else {
+      currentUser = null;
+      if (syncCfg.token || syncCfg.username) {
+        saveSyncConfig({ ...syncCfg, token: "", username: "" });
+      }
+      setSyncIndicator("off");
+    }
+  } catch {
+    if (currentUser) setSyncIndicator("error", "Offline");
+  }
+}
+
+/* ---------- account modal UI ---------- */
+const accountModal = $("accountModal");
+
+function setAuthMode(mode) {
+  authMode = mode;
+  $("tabLogin").classList.toggle("active", mode === "login");
+  $("tabRegister").classList.toggle("active", mode === "register");
+  $("tabLogin").setAttribute("aria-selected", String(mode === "login"));
+  $("tabRegister").setAttribute("aria-selected", String(mode === "register"));
+  $("authSubmit").textContent = mode === "login" ? "Sign in" : "Create account";
+  $("authPassword").autocomplete = mode === "login" ? "current-password" : "new-password";
+  $("authNote").textContent = "";
+}
+
+$("accountBtn").addEventListener("click", () => {
+  $("authNote").textContent = "";
+  $("backupNote").textContent = "";
+  accountModal.showModal();
+});
+$("closeAccount").addEventListener("click", () => accountModal.close());
+accountModal.addEventListener("click", (e) => { if (e.target === accountModal) accountModal.close(); });
+$("tabLogin").addEventListener("click", () => setAuthMode("login"));
+$("tabRegister").addEventListener("click", () => setAuthMode("register"));
+
+$("authForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const note = $("authNote");
+  const btn = $("authSubmit");
+  if (!isSameOriginBackend) {
+    const rawUrl = ($("serverUrlInput").value || DEFAULT_SYNC_SERVER).trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      note.textContent = "Server URL must start with https:// or http://";
+      return;
+    }
+    saveSyncConfig({ ...syncCfg, serverUrl: rawUrl });
+  }
+  const username = $("authUsername").value.trim();
+  const password = $("authPassword").value;
+  note.textContent = authMode === "login" ? "Signing in…" : "Creating account…";
+  btn.disabled = true;
+  try {
+    const device = NATIVE ? "Android App" : "Web Browser";
+    const endpoint = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
+    const res = await apiFetch(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ username, password, device_name: device }),
+    });
+    currentUser = res.user;
+    saveSyncConfig({
+      serverUrl: syncCfg.serverUrl,
+      token: isSameOriginBackend ? "" : (res.token || ""),
+      username: res.user.username,
+    });
+    $("authPassword").value = "";
+    note.textContent = "";
+    setSyncIndicator("syncing", "Syncing…");
+    const hasLocal = days.size > 0 || Object.keys(scores).length > 0;
+    if (hasLocal) await syncPush(true);
+    else await syncPull();
+  } catch (err) {
+    note.textContent = err.message || "Authentication failed.";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("syncNowBtn").addEventListener("click", () => syncPush(true));
+
+$("logoutBtn").addEventListener("click", async () => {
+  try { await apiFetch("/api/auth/logout", { method: "POST" }); } catch {}
+  currentUser = null;
+  lastSyncedSnapshot = "";
+  lastSyncedAt = 0;
+  saveSyncConfig({ serverUrl: syncCfg.serverUrl, token: "", username: "" });
+  setSyncIndicator("off");
+});
+
+/* ---------- export & import (cookie / JSON / progress string) ---------- */
+function buildBackupObject() {
+  return {
+    format: "dailies-backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    progress: encode(days),
+    games: cfg,
+    scores: { ...scores, wordle: wordleBoards },
+  };
+}
+
+$("exportFileBtn").addEventListener("click", () => {
+  const json = JSON.stringify(buildBackupObject(), null, 2);
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  a.href = url;
+  a.download = `dailies-backup-${stamp}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $("backupNote").textContent = "Backup downloaded.";
+});
+
+$("exportCopyBtn").addEventListener("click", async () => {
+  const json = JSON.stringify(buildBackupObject());
+  try {
+    await navigator.clipboard.writeText(json);
+    $("backupNote").textContent = "Backup copied to clipboard.";
+  } catch {
+    $("importInput").value = json;
+    $("importInput").select();
+    $("backupNote").textContent = "Placed backup in the box below — copy it manually.";
+  }
+});
+
+function parseCookieBundle(raw) {
+  const cookies = {};
+  for (const part of raw.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    const k = part.slice(0, eq).trim();
+    const v = part.slice(eq + 1).trim();
+    if (k) {
+      try { cookies[k] = decodeURIComponent(v); } catch { cookies[k] = v; }
+    }
+  }
+  const out = {};
+  if (cookies[COOKIE] && cookies[COOKIE].startsWith("2.")) out.progress = cookies[COOKIE];
+  if (cookies[GAMES_COOKIE]) {
+    try { out.games = JSON.parse(unb64(cookies[GAMES_COOKIE])); } catch {}
+  }
+  if (cookies[SCORES_COOKIE]) {
+    try { out.scores = JSON.parse(unb64(cookies[SCORES_COOKIE])); } catch {}
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function parseImportPayload(raw) {
+  const text = (raw || "").trim();
+  if (!text) return null;
+
+  // 1. JSON backup
+  if (text.startsWith("{")) {
+    const obj = JSON.parse(text);
+    const out = {};
+    if (typeof obj.progress === "string") out.progress = obj.progress;
+    if (obj.games) {
+      out.games = typeof obj.games === "string" ? JSON.parse(obj.games) : obj.games;
+    }
+    if (obj.scores) {
+      out.scores = typeof obj.scores === "string" ? JSON.parse(obj.scores) : obj.scores;
+    }
+    if (out.progress !== undefined || out.games || out.scores) return out;
+  }
+
+  // 2. Raw v2 progress string (e.g. "2.fm0.1.vvv...")
+  if (/^2\.[0-9a-z]+\.\d+\.[0-9a-v]+$/i.test(text)) {
+    return { progress: text };
+  }
+
+  // 3. Raw document.cookie string
+  if (text.includes("=")) {
+    const parsed = parseCookieBundle(text);
+    if (parsed) return parsed;
+  }
+
+  return null;
+}
+
+async function applyImportData(parsed, merge) {
+  let importedDays = 0;
+  let importedScores = 0;
+
+  suppressSyncPush = true;
+  try {
+    if (parsed.games && Array.isArray(parsed.games.games)) {
+      if (merge) {
+        const seen = new Set(cfg.games.map((g) => g.bit));
+        for (const g of parsed.games.games) {
+          if (typeof g.bit === "number" && !seen.has(g.bit)) {
+            cfg.games.push(g);
+            seen.add(g.bit);
+          }
+        }
+        const maxBit = Math.max(-1, ...cfg.games.map((g) => g.bit));
+        cfg.next = Math.max(cfg.next || 0, parsed.games.next || 0, maxBit + 1);
+      } else {
+        cfg = parsed.games;
+      }
+      GAMES = cfg.games;
+      saveGames();
+      buildList();
+    }
+
+    if (typeof parsed.progress === "string" && parsed.progress.trim()) {
+      const incDays = decode(parsed.progress.trim());
+      importedDays = incDays.size;
+      if (merge) {
+        for (const [d, m] of incDays) days.set(d, (days.get(d) || 0) | m);
+      } else {
+        days = incDays;
+      }
+      save(days);
+    }
+
+    if (parsed.scores && typeof parsed.scores === "object") {
+      const { wordle = {}, ...dayScores } = parsed.scores;
+      if (merge) {
+        for (const [d, map] of Object.entries(dayScores)) {
+          if (!map || typeof map !== "object") continue;
+          if (!scores[d]) scores[d] = {};
+          for (const [bit, val] of Object.entries(map)) {
+            if (typeof val === "string" && val.trim()) {
+              scores[d][bit] = val;
+              importedScores++;
+            }
+          }
+        }
+        if (wordle && typeof wordle === "object") {
+          for (const [d, map] of Object.entries(wordle)) {
+            if (!map || typeof map !== "object") continue;
+            if (!wordleBoards[d]) wordleBoards[d] = {};
+            for (const [bit, board] of Object.entries(map)) {
+              wordleBoards[d][bit] = board;
+            }
+          }
+        }
+      } else {
+        scores = dayScores;
+        wordleBoards = wordle && typeof wordle === "object" ? wordle : {};
+        importedScores = Object.values(dayScores).reduce((n, m) => n + Object.keys(m || {}).length, 0);
+      }
+      saveScores();
+    }
+  } finally {
+    suppressSyncPush = false;
+  }
+
+  render();
+  if (currentUser) await syncPush(merge);
+  return { importedDays, importedScores };
+}
+
+$("importFile").addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  $("importInput").value = text;
+  $("backupNote").textContent = `Loaded ${file.name}. Click Import to apply.`;
+  e.target.value = "";
+});
+
+$("importApplyBtn").addEventListener("click", async () => {
+  const note = $("backupNote");
+  const raw = $("importInput").value;
+  if (!raw.trim()) {
+    note.textContent = "Paste a backup or load a .json file first.";
+    return;
+  }
+  try {
+    const parsed = parseImportPayload(raw);
+    if (!parsed) {
+      note.textContent = "Unrecognized format. Paste backup JSON, document.cookie, or progress string.";
+      return;
+    }
+    const merge = $("importMerge").checked;
+    const { importedDays, importedScores } = await applyImportData(parsed, merge);
+    $("importInput").value = "";
+    const parts = [];
+    if (importedDays) parts.push(`${importedDays} day${importedDays === 1 ? "" : "s"}`);
+    if (importedScores) parts.push(`${importedScores} score${importedScores === 1 ? "" : "s"}`);
+    note.textContent = `Imported ${parts.length ? parts.join(" & ") : "data"}${currentUser ? " and synced to your account." : "."}`;
+  } catch (err) {
+    note.textContent = `Import failed: ${err.message}`;
+  }
+});
+
 buildList();
 render();
+initSync();

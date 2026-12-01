@@ -983,3 +983,150 @@ a.ghost[hidden] { display: none; }
   background: var(--tile);
   border-radius: 2px;
 }
+
+/* ---------- account, sync & backup ---------- */
+.account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--done);
+  display: inline-block;
+  flex: none;
+}
+.sync-dot.syncing { background: #e09f3e; }
+.sync-dot.error { background: #d64545; }
+
+.account-modal { max-width: 440px; }
+.account-section {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+}
+.account-section + .account-section {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.auth-tabs {
+  display: flex;
+  gap: 6px;
+}
+.auth-form {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+}
+.field-label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.sync-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+}
+.sync-user-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sync-status-text {
+  margin-left: auto;
+  font: 500 12px "Geist Mono", monospace;
+  color: var(--muted);
+}
+.sync-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sync-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  gap: 8px;
+}
+.backup-section h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.backup-hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.import-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+}
+#importInput {
+  font: 12px/1.4 "Geist Mono", monospace;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  width: 100%;
+  resize: vertical;
+}
+.import-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.merge-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.import-btns {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.cookie-tip {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.cookie-tip summary {
+  cursor: pointer;
+  user-select: none;
+}
+.cookie-tip p {
+  margin-top: 6px;
+}
+.cookie-tip code {
+  font-family: "Geist Mono", monospace;
+  font-size: 11px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: var(--text);
+}

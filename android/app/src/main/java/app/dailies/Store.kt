@@ -2,6 +2,9 @@ package app.dailies
 
 import android.content.Context
 import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
 
 /**
@@ -13,6 +16,7 @@ object Store {
     private const val PREFS = "dailies"
     private const val KEY = "data"
     private const val KEY_SCORES = "scores"
+    private const val KEY_SYNC = "sync"
     private const val KEEP_DAYS = 400L
 
     fun today(): Long = LocalDate.now().toEpochDay()
@@ -31,6 +35,60 @@ object Store {
     @Synchronized
     fun setRawScores(ctx: Context, value: String) {
         prefs(ctx).edit().putString(KEY_SCORES, value).commit()
+    }
+
+    fun rawSyncConfig(ctx: Context): String = prefs(ctx).getString(KEY_SYNC, "") ?: ""
+
+    @Synchronized
+    fun setRawSyncConfig(ctx: Context, value: String) {
+        prefs(ctx).edit().putString(KEY_SYNC, value).commit()
+    }
+
+    /** Sync local state with the configured server and store the response. */
+    fun syncWithServer(ctx: Context, pushLocal: Boolean = true, merge: Boolean = true) {
+        val rawCfg = rawSyncConfig(ctx)
+        if (rawCfg.isBlank()) return
+        try {
+            val cfg = JSONObject(rawCfg)
+            val serverUrl = cfg.optString("serverUrl", "").trimEnd('/')
+            val token = cfg.optString("token", "")
+            if (serverUrl.isBlank() || token.isBlank()) return
+
+            val conn = (URL("$serverUrl/api/sync").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Authorization", "Bearer $token")
+                if (pushLocal) {
+                    requestMethod = "PUT"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                } else {
+                    requestMethod = "GET"
+                }
+            }
+            if (pushLocal) {
+                val body = JSONObject().apply {
+                    put("progress", raw(ctx))
+                    put("games", Games.raw(ctx))
+                    put("scores", rawScores(ctx))
+                    put("merge", merge)
+                }.toString()
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+            }
+            if (conn.responseCode in 200..299) {
+                val respText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val resp = JSONObject(respText)
+                val p = resp.optString("progress", "")
+                if (p.isNotBlank()) setRaw(ctx, p)
+                val g = resp.optString("games", "")
+                if (g.isNotBlank()) Games.setRaw(ctx, g)
+                val s = resp.optString("scores", "")
+                if (s.isNotBlank()) setRawScores(ctx, s)
+            }
+            conn.disconnect()
+        } catch (_: Exception) {
+            // Offline or unreachable — will sync next time
+        }
     }
 
     fun todayScores(ctx: Context): Map<Int, String> = scoresForDay(ctx, today())

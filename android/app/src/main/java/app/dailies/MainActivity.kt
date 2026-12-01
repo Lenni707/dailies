@@ -120,6 +120,14 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun loadSyncConfig(): String = Store.rawSyncConfig(applicationContext)
+
+        @JavascriptInterface
+        fun saveSyncConfig(value: String) {
+            Store.setRawSyncConfig(applicationContext, value)
+        }
+
+        @JavascriptInterface
         fun readClipboard(): String {
             val clipboard = getSystemService(ClipboardManager::class.java)
             val clip = clipboard.primaryClip ?: return ""

@@ -87,11 +87,14 @@ suspend fun refreshWidgets(context: Context) {
 open class DailiesReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = DailiesWidget()
 
-    // Periodic update (every 30 min) and first placement: redraw so a new day shows up.
+    // Periodic update (every 30 min) and first placement: pull remote progress and redraw.
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, appWidgetManager, appWidgetIds) // Glance holds the broadcast open (goAsync) itself
         val app = context.applicationContext
-        CoroutineScope(Dispatchers.Default).launch { refreshWidgets(app) }
+        CoroutineScope(Dispatchers.IO).launch {
+            Store.syncWithServer(app, pushLocal = false)
+            refreshWidgets(app)
+        }
     }
 }
 class TinyReceiver : DailiesReceiver()
@@ -106,6 +109,11 @@ class ToggleAction : ActionCallback {
         val bit = parameters[BitKey] ?: return
         Store.toggle(context, bit)
         refreshWidgets(context)
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            Store.syncWithServer(app, pushLocal = true, merge = false)
+            refreshWidgets(app)
+        }
     }
 }
 
