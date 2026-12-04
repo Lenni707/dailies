@@ -21,14 +21,34 @@
   }
 }
 
-* { box-sizing: border-box; margin: 0; }
+*, *::before, *::after { box-sizing: border-box; margin: 0; }
+
+html {
+  scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 
 body {
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.4 "Geist", system-ui, sans-serif;
+  font: 15px/1.4 "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   min-height: 100vh;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+}
+
+input[type="search"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 
 main {
@@ -154,14 +174,23 @@ footer {
   flex-wrap: wrap;
 }
 .ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font: inherit;
   font-size: 13px;
+  line-height: 1.25;
   color: var(--text);
-  background: none;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 7px 12px;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
 .ghost:hover { border-color: var(--muted); }
 .ghost:disabled { opacity: .4; cursor: default; }
@@ -191,6 +220,10 @@ main {
 /* history: year grid */
 :root {
   --l0: var(--line);
+  --l1: rgba(47, 158, 98, 0.24);
+  --l2: rgba(47, 158, 98, 0.44);
+  --l3: rgba(47, 158, 98, 0.64);
+  --l4: rgba(47, 158, 98, 0.84);
   --l1: color-mix(in srgb, var(--done) 22%, var(--surface));
   --l2: color-mix(in srgb, var(--done) 42%, var(--surface));
   --l3: color-mix(in srgb, var(--done) 62%, var(--surface));
@@ -647,6 +680,7 @@ a.ghost[hidden] { display: none; }
 .editor {
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
+  overflow-y: auto;
   margin: auto;
   padding: 20px;
   border: 1px solid var(--line);
@@ -699,15 +733,24 @@ a.ghost[hidden] { display: none; }
 .form-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .note { font-size: 12px; color: var(--muted); }
 .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font: inherit;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.25;
   color: var(--bg);
   background: var(--text);
   border: 0;
   border-radius: 8px;
   padding: 8px 16px;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
 .primary:disabled { opacity: .4; cursor: default; }
 

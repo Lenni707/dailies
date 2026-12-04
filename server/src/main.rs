@@ -5,7 +5,10 @@ mod ratelimit;
 mod sync;
 
 use axum::{
+    extract::Request,
     http::{header, HeaderValue, Method},
+    middleware::{self, Next},
+    response::Response,
     routing::{delete, get, post},
     Json, Router,
 };
@@ -39,6 +42,23 @@ fn env_bool(key: &str, default: bool) -> bool {
     }
 }
 
+async fn no_stale_cache(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let mut resp = next.run(req).await;
+    let is_static_app = path == "/"
+        || path.ends_with(".html")
+        || path.ends_with(".css")
+        || path.ends_with(".js")
+        || path.ends_with(".webmanifest");
+    if is_static_app {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, must-revalidate"),
+        );
+    }
+    resp
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -66,10 +86,11 @@ async fn main() {
         auth_limiter: RateLimiter::new(60, 15),
     });
 
-    // Allow Android WebView origin, GitHub Pages, and local dev origins
+    // Allow Android WebView origin, GitHub Pages, production domain, and local dev origins
     let allowed_origins = vec![
         HeaderValue::from_static("https://appassets.androidplatform.net"),
         HeaderValue::from_static("https://lenni707.github.io"),
+        HeaderValue::from_static("https://dailies.okoloki.com"),
         HeaderValue::from_static("http://localhost:8080"),
         HeaderValue::from_static("http://127.0.0.1:8080"),
     ];
@@ -96,6 +117,7 @@ async fn main() {
     let app = Router::new()
         .nest("/api", api)
         .fallback_service(ServeDir::new(&static_dir).append_index_html_on_directories(true))
+        .layer(middleware::from_fn(no_stale_cache))
         .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024)) // 2 MiB max payload
         .layer(cors)
         .layer(TraceLayer::new_for_http());
