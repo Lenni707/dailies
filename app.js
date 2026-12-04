@@ -244,6 +244,8 @@ function buildList() {
     li.dataset.bit = g.bit;
     const a = li.querySelector(".open");
     a.href = g.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
     li.querySelector(".key").textContent = i < 9 ? i + 1 : "";
     li.querySelector(".name").textContent = g.name;
     li.querySelector(".blurb").textContent = g.blurb || hostOf(g.url);
@@ -2070,7 +2072,7 @@ function render() {
 
 function openGame(g) {
   if (NATIVE) NATIVE.open(g.url);
-  else window.open(g.url, "_blank", "noopener");
+  else window.open(g.url, "_blank", "noopener,noreferrer");
   const was = has(g.bit);
   set(g.bit, today(), true);
   if (!was) toastPlayed(g);
@@ -2532,8 +2534,14 @@ function renderBrowse() {
     const card = document.createElement("div");
     card.className = "browse-card" + (inLib ? " added" : "");
 
-    const info = document.createElement("div");
+    const info = document.createElement("a");
     info.className = "browse-card-info";
+    info.href = item.url;
+    info.target = "_blank";
+    info.rel = "noopener noreferrer";
+    if (NATIVE) {
+      info.addEventListener("click", (e) => { e.preventDefault(); NATIVE.open(item.url); });
+    }
 
     const titleRow = document.createElement("div");
     titleRow.className = "browse-card-title";
@@ -2555,15 +2563,9 @@ function renderBrowse() {
     blurbEl.className = "browse-blurb";
     blurbEl.textContent = item.blurb;
 
-    const hostEl = document.createElement("a");
+    const hostEl = document.createElement("span");
     hostEl.className = "browse-host";
-    hostEl.href = item.url;
-    hostEl.target = "_blank";
-    hostEl.rel = "noopener";
-    hostEl.textContent = hostOf(item.url);
-    if (NATIVE) {
-      hostEl.addEventListener("click", (e) => { e.preventDefault(); NATIVE.open(item.url); });
-    }
+    hostEl.textContent = `${hostOf(item.url)} ↗`;
 
     info.append(titleRow, blurbEl, hostEl);
 
@@ -2778,9 +2780,17 @@ function renderGroupByGame(body, members) {
 
     const head = document.createElement("div");
     head.className = "group-game-head";
-    const title = document.createElement("span");
+    const title = gameGroup.url ? document.createElement("a") : document.createElement("span");
     title.className = "group-game-name";
     title.textContent = gameGroup.name;
+    if (gameGroup.url) {
+      title.href = gameGroup.url;
+      title.target = "_blank";
+      title.rel = "noopener noreferrer";
+      if (NATIVE) {
+        title.addEventListener("click", (e) => { e.preventDefault(); NATIVE.open(gameGroup.url); });
+      }
+    }
     const playedCnt = gameGroup.entries.filter((e) => e.played).length;
     const sub = document.createElement("span");
     sub.className = "group-game-sub";

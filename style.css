@@ -1314,9 +1314,17 @@ a.ghost[hidden] { display: none; }
   border-color: color-mix(in srgb, var(--done) 40%, var(--line));
 }
 .browse-card-info {
+  flex: 1;
   min-width: 0;
   display: grid;
   gap: 3px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.browse-card-info:hover .browse-host {
+  text-decoration: underline;
+  color: var(--text);
 }
 .browse-card-title {
   display: flex;
@@ -1500,6 +1508,11 @@ a.ghost[hidden] { display: none; }
 .group-game-name {
   font-weight: 600;
   font-size: 14px;
+  color: inherit;
+  text-decoration: none;
+}
+a.group-game-name:hover {
+  text-decoration: underline;
 }
 .group-game-sub {
   font: 500 11px "Geist Mono", monospace;
