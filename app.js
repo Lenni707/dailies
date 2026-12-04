@@ -776,28 +776,32 @@ function calculateGameStats(bit) {
 
   let avgScore = null;
   let bestScore = null;
+  let bestScoreDay = null;
   const numValues = comparableScores(entries).filter((e) => !e.parsed.isLoss);
 
   if (numValues.length > 0) {
     const sum = numValues.reduce((acc, e) => acc + e.parsed.value, 0);
     const avgVal = sum / numValues.length;
     const firstType = numValues[0].parsed.type;
+    const lowerIsBetter = !!numValues[0].parsed.lowerIsBetter;
+    const bestEntry = numValues.reduce((best, cur) => {
+      if (!best) return cur;
+      return lowerIsBetter
+        ? (cur.parsed.value <= best.parsed.value ? cur : best)
+        : (cur.parsed.value >= best.parsed.value ? cur : best);
+    }, null);
+    bestScoreDay = bestEntry ? bestEntry.day : null;
 
     if (firstType === "fraction") {
       avgScore = `${avgVal.toFixed(1)} / ${numValues[0].parsed.denominator}`;
-      const best = numValues[0].parsed.lowerIsBetter ? Math.min : Math.max;
-      const bestVal = best(...numValues.map((e) => e.parsed.value));
-      bestScore = `${bestVal} / ${numValues[0].parsed.denominator}`;
+      bestScore = `${bestEntry.parsed.value} / ${numValues[0].parsed.denominator}`;
     } else if (firstType === "percent") {
       avgScore = `${avgVal.toFixed(1)}%`;
-      const bestVal = Math.max(...numValues.map((e) => e.parsed.value));
-      bestScore = `${bestVal}%`;
+      bestScore = `${bestEntry.parsed.value}%`;
     } else {
       const hasDecimals = numValues.some((e) => !Number.isInteger(e.parsed.value));
       avgScore = hasDecimals ? avgVal.toFixed(1) : Math.round(avgVal).toLocaleString();
-      const best = numValues[0].parsed.lowerIsBetter ? Math.min : Math.max;
-      const bestVal = best(...numValues.map((e) => e.parsed.value));
-      bestScore = hasDecimals ? String(bestVal) : bestVal.toLocaleString();
+      bestScore = hasDecimals ? String(bestEntry.parsed.value) : bestEntry.parsed.value.toLocaleString();
     }
   }
 
@@ -811,6 +815,7 @@ function calculateGameStats(bit) {
     bestStreak,
     avgScore,
     bestScore,
+    bestScoreDay,
     latestScore: latestEntry ? latestEntry.raw : null,
     entries,
     guessCounts,
@@ -863,6 +868,13 @@ function renderStatsSection() {
 
   const kpiGrid = $("kpiGrid");
   if (kpiGrid) {
+    const bestDateStr = st.bestScoreDay != null
+      ? (st.bestScoreDay === today()
+        ? "Today"
+        : fmtDay(st.bestScoreDay, fromDayNum(st.bestScoreDay).getFullYear() === new Date().getFullYear()
+          ? { month: "short", day: "numeric" }
+          : { month: "short", day: "numeric", year: "numeric" }))
+      : "Personal record";
     kpiGrid.innerHTML = `
       <div class="kpi-card">
         <span class="kpi-label">Days Played</span>
@@ -877,7 +889,7 @@ function renderStatsSection() {
       <div class="kpi-card">
         <span class="kpi-label">Best Score</span>
         <span class="kpi-val">${st.bestScore || "—"}</span>
-        <span class="kpi-sub">Personal record</span>
+        <span class="kpi-sub">${bestDateStr}</span>
       </div>
       <div class="kpi-card">
         <span class="kpi-label">Current Streak</span>
