@@ -56,6 +56,23 @@
       </div>
     </section>
 
+    <section class="account-card" id="appUpdateCard" hidden>
+      <div class="update-version-row">
+        <div>
+          <h3>Android App</h3>
+          <p class="sync-meta" id="appVersionText">Checking version…</p>
+        </div>
+        <button type="button" class="ghost" id="checkUpdateBtn">Check for updates</button>
+      </div>
+      <div class="update-progress" id="accountUpdateProgress" hidden>
+        <div class="bar"><div id="accountUpdateFill"></div></div>
+      </div>
+      <div class="update-actions-row">
+        <span class="note" id="appUpdateStatus"></span>
+        <button type="button" class="primary" id="installUpdateBtn" hidden>Update now</button>
+      </div>
+    </section>
+
     <section class="account-card backup-section">
       <h3>Export &amp; Import progress</h3>
       <p class="backup-hint">Export your current cookie/local progress to back it up or import it into your synced account.</p>

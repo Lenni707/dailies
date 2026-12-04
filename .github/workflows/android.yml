@@ -49,9 +49,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk dailies.apk
+          cat > version.json <<EOF
+          {"versionCode":${{ github.run_number }},"versionName":"1.0.${{ github.run_number }}","url":"https://github.com/Lenni707/dailies/releases/download/android/dailies.apk","notes":"Build ${{ github.run_number }} · $(date -u '+%Y-%m-%d %H:%M UTC') · ${GITHUB_SHA::7}"}
+          EOF
           gh release view android >/dev/null 2>&1 || \
             gh release create android --title "Android app" --notes "Latest build of the Dailies Android app. Download dailies.apk and open it on your phone to install." --latest
-          gh release upload android dailies.apk --clobber
+          gh release upload android dailies.apk version.json --clobber
           gh release edit android --title "Android app · build ${{ github.run_number }}" \
             --notes "Build ${{ github.run_number }} · $(date -u '+%Y-%m-%d %H:%M UTC') · ${GITHUB_SHA::7}
 

@@ -19,9 +19,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -154,6 +156,56 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun open(url: String) {
             runOnUiThread { openExternal(Uri.parse(url)) }
+        }
+
+        @JavascriptInterface
+        fun appVersion(): String = AppUpdater.versionInfoJson(applicationContext)
+
+        @JavascriptInterface
+        fun checkForUpdate() {
+            scope.launch(Dispatchers.IO) {
+                val resultJson = AppUpdater.checkForUpdate(applicationContext)
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        web.evaluateJavascript(
+                            "window.dailiesUpdateResult && window.dailiesUpdateResult($resultJson)",
+                            null,
+                        )
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallUpdate(url: String) {
+            scope.launch(Dispatchers.IO) {
+                AppUpdater.downloadAndInstall(
+                    activity = this@MainActivity,
+                    downloadUrl = url,
+                    onProgress = { pct ->
+                        runOnUiThread {
+                            if (!isDestroyed) {
+                                web.evaluateJavascript(
+                                    "window.dailiesUpdateProgress && window.dailiesUpdateProgress($pct)",
+                                    null,
+                                )
+                            }
+                        }
+                    },
+                    onStatus = { state, msg ->
+                        val jsState = JSONObject.quote(state)
+                        val jsMsg = JSONObject.quote(msg)
+                        runOnUiThread {
+                            if (!isDestroyed) {
+                                web.evaluateJavascript(
+                                    "window.dailiesUpdateStatus && window.dailiesUpdateStatus($jsState, $jsMsg)",
+                                    null,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }

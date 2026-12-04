@@ -2603,6 +2603,74 @@ document.querySelectorAll("[data-gview]").forEach((btn) => {
 if (location.hash === "#browse") setActiveTab("browse");
 else if (location.hash === "#groups") setActiveTab("groups");
 
+/* ---------- Android in-app update popup ---------- */
+const UPDATE_DISMISSED_LS = "dailies:dismissedUpdateCode";
+let pendingUpdateInfo = null;
+
+function initAndroidUpdateCheck() {
+  if (!NATIVE || typeof NATIVE.checkForUpdate !== "function") return;
+  const modal = $("updateModal");
+  if (!modal) return;
+
+  window.dailiesUpdateResult = (info) => {
+    if (!info || info.error || !info.updateAvailable) return;
+    const dismissed = Number(localStorage.getItem(UPDATE_DISMISSED_LS) || 0);
+    if (dismissed >= info.latestCode) return;
+    pendingUpdateInfo = info;
+    $("updateVersionSubtitle").textContent = `v${info.currentVersion} → v${info.latestVersion}`;
+    $("updateModalNotes").textContent = info.notes || "A newer version of the Dailies Android app is ready to install.";
+    $("updateModalStatus").textContent = "";
+    $("modalUpdateProgress").hidden = true;
+    $("modalUpdateFill").style.width = "0%";
+    $("updateNowBtn").disabled = false;
+    $("updateNowBtn").textContent = "Update now";
+    if (!modal.open) modal.showModal();
+  };
+
+  window.dailiesUpdateProgress = (pct) => {
+    $("modalUpdateProgress").hidden = false;
+    $("modalUpdateFill").style.width = `${pct}%`;
+    $("updateModalStatus").textContent = `Downloading update… ${pct}%`;
+  };
+
+  window.dailiesUpdateStatus = (state, msg) => {
+    $("updateModalStatus").textContent = msg || "";
+    const btn = $("updateNowBtn");
+    if (state === "downloading") {
+      $("modalUpdateProgress").hidden = false;
+      btn.disabled = true;
+      btn.textContent = "Downloading…";
+    } else if (state === "installing") {
+      btn.disabled = false;
+      btn.textContent = "Install again";
+    } else {
+      $("modalUpdateProgress").hidden = true;
+      btn.disabled = false;
+      btn.textContent = "Update now";
+    }
+  };
+
+  const dismiss = () => {
+    if (pendingUpdateInfo?.latestCode) {
+      try { localStorage.setItem(UPDATE_DISMISSED_LS, String(pendingUpdateInfo.latestCode)); } catch {}
+    }
+    modal.close();
+  };
+
+  $("updateLaterBtn").addEventListener("click", dismiss);
+  $("closeUpdateModal").addEventListener("click", dismiss);
+  modal.addEventListener("click", (e) => { if (e.target === modal) dismiss(); });
+  $("updateNowBtn").addEventListener("click", () => {
+    if (!pendingUpdateInfo?.downloadUrl) return;
+    NATIVE.downloadAndInstallUpdate(pendingUpdateInfo.downloadUrl);
+  });
+
+  setTimeout(() => {
+    try { NATIVE.checkForUpdate(); } catch {}
+  }, 1500);
+}
+
 buildList();
 render();
 initSync();
+initAndroidUpdateCheck();

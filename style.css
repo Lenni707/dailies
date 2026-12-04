@@ -1554,3 +1554,40 @@ a.ghost[hidden] { display: none; }
   background: color-mix(in srgb, var(--done) 14%, var(--surface));
   border-color: color-mix(in srgb, var(--done) 45%, var(--line));
 }
+
+/* ---------- Android in-app updater ---------- */
+.update-modal {
+  max-width: 400px;
+}
+.update-modal-body {
+  display: grid;
+  gap: 12px;
+}
+.update-version-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.update-version-row h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.update-actions-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.update-progress .bar {
+  height: 6px;
+  margin-top: 0;
+}
+.update-progress .bar > div {
+  height: 100%;
+  width: 0;
+  background: var(--done);
+  transition: width .15s ease;
+}

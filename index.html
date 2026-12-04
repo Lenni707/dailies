@@ -309,6 +309,27 @@
       </div>
     </dialog>
 
+    <dialog class="editor update-modal" id="updateModal" aria-labelledby="updateTitle">
+      <div class="editor-head">
+        <div>
+          <h2 id="updateTitle">Update available</h2>
+          <p class="score-subtitle" id="updateVersionSubtitle"></p>
+        </div>
+        <button class="icon" id="closeUpdateModal" aria-label="Close"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="update-modal-body">
+        <p class="panel-sub" id="updateModalNotes">A newer version of the Dailies Android app is ready to install.</p>
+        <div class="update-progress" id="modalUpdateProgress" hidden>
+          <div class="bar"><div id="modalUpdateFill"></div></div>
+        </div>
+        <span class="note" id="updateModalStatus"></span>
+        <div class="score-actions">
+          <button type="button" class="ghost" id="updateLaterBtn">Later</button>
+          <button type="button" class="primary" id="updateNowBtn">Update now</button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="tip" id="tip" role="tooltip" hidden></div>
     <div class="toast" id="toast" role="status" hidden>
       <span id="toastText"></span>

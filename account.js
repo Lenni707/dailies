@@ -538,4 +538,83 @@ $("importApplyBtn").addEventListener("click", async () => {
   }
 });
 
+/* ---------- Android in-app updater ---------- */
+let latestUpdateInfo = null;
+
+function initAppUpdater() {
+  if (!NATIVE || typeof NATIVE.checkForUpdate !== "function") return;
+  const card = $("appUpdateCard");
+  if (!card) return;
+  card.hidden = false;
+
+  try {
+    const ver = JSON.parse(NATIVE.appVersion());
+    $("appVersionText").textContent = `Version ${ver.versionName} (build ${ver.versionCode})`;
+  } catch {
+    $("appVersionText").textContent = "Installed Android app";
+  }
+
+  window.dailiesUpdateResult = (info) => {
+    const btn = $("checkUpdateBtn");
+    const status = $("appUpdateStatus");
+    const installBtn = $("installUpdateBtn");
+    btn.disabled = false;
+    btn.textContent = "Check for updates";
+    if (!info || info.error) {
+      status.textContent = (info && info.error) || "Could not check for updates.";
+      installBtn.hidden = true;
+      return;
+    }
+    latestUpdateInfo = info;
+    if (info.updateAvailable) {
+      status.textContent = `Update available: v${info.latestVersion} (build ${info.latestCode})`;
+      installBtn.hidden = false;
+      installBtn.disabled = false;
+      installBtn.textContent = "Update now";
+    } else {
+      status.textContent = `You're on the latest version (v${info.currentVersion}).`;
+      installBtn.hidden = true;
+    }
+  };
+
+  window.dailiesUpdateProgress = (pct) => {
+    $("accountUpdateProgress").hidden = false;
+    $("accountUpdateFill").style.width = `${pct}%`;
+    $("appUpdateStatus").textContent = `Downloading update… ${pct}%`;
+  };
+
+  window.dailiesUpdateStatus = (state, msg) => {
+    const status = $("appUpdateStatus");
+    const installBtn = $("installUpdateBtn");
+    status.textContent = msg || "";
+    if (state === "downloading") {
+      $("accountUpdateProgress").hidden = false;
+      installBtn.disabled = true;
+      installBtn.textContent = "Downloading…";
+    } else if (state === "installing") {
+      installBtn.disabled = false;
+      installBtn.textContent = "Install again";
+    } else {
+      $("accountUpdateProgress").hidden = true;
+      installBtn.disabled = false;
+      installBtn.textContent = "Update now";
+    }
+  };
+
+  $("checkUpdateBtn").addEventListener("click", () => {
+    const btn = $("checkUpdateBtn");
+    btn.disabled = true;
+    btn.textContent = "Checking…";
+    $("appUpdateStatus").textContent = "Checking GitHub Releases…";
+    $("installUpdateBtn").hidden = true;
+    NATIVE.checkForUpdate();
+  });
+
+  $("installUpdateBtn").addEventListener("click", () => {
+    if (!latestUpdateInfo || !latestUpdateInfo.downloadUrl) return;
+    NATIVE.downloadAndInstallUpdate(latestUpdateInfo.downloadUrl);
+  });
+}
+
 init();
+initAppUpdater();
