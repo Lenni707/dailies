@@ -1,11 +1,12 @@
 mod auth;
 mod db;
+mod groups;
 mod ratelimit;
 mod sync;
 
 use axum::{
     http::{header, HeaderValue, Method},
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use std::net::SocketAddr;
@@ -74,7 +75,7 @@ async fn main() {
     ];
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed_origins))
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::OPTIONS])
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
         .allow_credentials(true);
 
@@ -85,6 +86,11 @@ async fn main() {
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         .route("/sync", get(sync::get_sync).put(sync::put_sync))
+        .route("/groups", get(groups::list_groups).post(groups::create_group))
+        .route("/groups/join", post(groups::join_group))
+        .route("/groups/{id}", delete(groups::delete_group))
+        .route("/groups/{id}/leave", delete(groups::leave_group))
+        .route("/groups/{id}/scores", get(groups::get_group_scores))
         .with_state(state);
 
     let app = Router::new()

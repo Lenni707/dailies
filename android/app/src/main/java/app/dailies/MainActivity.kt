@@ -2,6 +2,7 @@ package app.dailies
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
@@ -77,6 +78,15 @@ class MainActivity : Activity() {
         web.evaluateJavascript("window.dailiesRefresh && window.dailiesRefresh()", null)
     }
 
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (this::web.isInitialized && web.canGoBack()) {
+            web.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onDestroy() {
         scope.cancel()
         web.destroy()
@@ -133,6 +143,12 @@ class MainActivity : Activity() {
             val clip = clipboard.primaryClip ?: return ""
             if (clip.itemCount == 0) return ""
             return clip.getItemAt(0).text?.toString().orEmpty()
+        }
+
+        @JavascriptInterface
+        fun copyClipboard(text: String) {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("Dailies", text))
         }
 
         @JavascriptInterface

@@ -305,13 +305,16 @@ function renderList() {
 }
 
 /* ---------- score parsing & stats calculation ---------- */
+const GUESS_GAME_RE = /(?:wordle|hardle|nerdle|worldle|dordle|quordle|octordle|absurdle|framed|bandle|phoodle|tradle|flagdle|flagle|costcodle|heardle|globle|contexto|semantle)/i;
+
 function parseScore(val, gameName = "") {
   if (!val) return null;
   val = String(val).trim();
-  const fracMatch = val.match(/^(\d+|x)\s*\/\s*(\d+)$/i);
+  const fracMatch = val.match(/^(\d+|x)\s*\/\s*(\d+|∞)$/i);
   if (fracMatch) {
     const isX = fracMatch[1].toUpperCase() === "X";
-    const den = parseInt(fracMatch[2], 10);
+    const isInf = fracMatch[2] === "∞";
+    const den = isInf ? 10 : parseInt(fracMatch[2], 10);
     const num = isX ? den + 1 : parseInt(fracMatch[1], 10);
     return {
       type: "fraction",
@@ -319,7 +322,7 @@ function parseScore(val, gameName = "") {
       denominator: den,
       raw: val,
       isLoss: isX,
-      lowerIsBetter: den === 6 || /wordle/i.test(gameName)
+      lowerIsBetter: den === 6 || isInf || (den <= 12 && GUESS_GAME_RE.test(gameName))
     };
   }
   if (val.toUpperCase() === "X") {
@@ -334,6 +337,8 @@ function parseScore(val, gameName = "") {
       lowerIsBetter: false
     };
   }
+const LOWER_NUMBER_GAME_RE = /(?:geogrid|globle|contexto|semantle)/i;
+
   const clean = val.replace(/,/g, "");
   const numMatch = clean.match(/^(\d+(?:\.\d+)?)/);
   if (numMatch) {
@@ -341,7 +346,7 @@ function parseScore(val, gameName = "") {
       type: "number",
       value: parseFloat(numMatch[1]),
       raw: val,
-      lowerIsBetter: false
+      lowerIsBetter: LOWER_NUMBER_GAME_RE.test(gameName)
     };
   }
   return { type: "text", value: null, raw: val };
@@ -389,7 +394,9 @@ function scoreLevelForGame(bit, d) {
     const min = Math.min(...allVals);
     const max = Math.max(...allVals);
     if (max === min) return 4;
-    const norm = (ps.value - min) / (max - min);
+    const norm = ps.lowerIsBetter
+      ? (max - ps.value) / (max - min)
+      : (ps.value - min) / (max - min);
     return Math.max(1, Math.min(5, Math.round(1 + norm * 4)));
   }
 
@@ -596,6 +603,9 @@ let toastTimer;
 function toastPlayed(g) {
   const el = $("toast");
   $("toastText").textContent = `${g.name} marked as played`;
+  $("toastPaste").hidden = false;
+  $("toastScore").hidden = false;
+  $("undo").hidden = false;
   el.hidden = false;
   $("toastScore").onclick = () => {
     el.hidden = true;
@@ -743,9 +753,11 @@ function calculateGameStats(bit) {
       const bestVal = Math.max(...numValues.map((e) => e.parsed.value));
       bestScore = `${bestVal}%`;
     } else {
-      avgScore = Math.round(avgVal).toLocaleString();
-      const bestVal = Math.max(...numValues.map((e) => e.parsed.value));
-      bestScore = bestVal.toLocaleString();
+      const hasDecimals = numValues.some((e) => !Number.isInteger(e.parsed.value));
+      avgScore = hasDecimals ? avgVal.toFixed(1) : Math.round(avgVal).toLocaleString();
+      const best = numValues[0].parsed.lowerIsBetter ? Math.min : Math.max;
+      const bestVal = best(...numValues.map((e) => e.parsed.value));
+      bestScore = hasDecimals ? String(bestVal) : bestVal.toLocaleString();
     }
   }
 
@@ -1051,92 +1063,293 @@ function renderScoreChart(st) {
   wrap.appendChild(svg);
 }
 
-/* ---------- result imports & Wordle boards ---------- */
-function parseSharedResult(game, input) {
-  const text = input.trim().replace(/[\uFE0E\uFE0F]/g, "");
-  const name = game.name.trim().toLowerCase();
-  const wordle = text.match(/^Wordle\s+[\d,.]+\s+([1-6X])\s*\/\s*6\*?\s*$/im);
-  if (wordle && name !== "wordle") return null;
-  const scoreNumber = String.raw`(?:\d{1,3}(?:[, '\u00a0\u202f]\d{3})+|\d+)(?:\.\d+)?`;
-  const plainScore = new RegExp(`^(?:${scoreNumber}\\s*%?|(?:[1-6]|X)\\s*\\/\\s*6|\\d+\\s*\\/\\s*\\d+)$`, "i");
-  const normalize = (score) => score.toUpperCase().replace(/[, '\u00a0\u202f]/g, "");
-  if (plainScore.test(text)) return { score: normalize(text) };
+/* ---------- result imports & Wordle / grid boards ---------- */
+const BOARD_TILE_MAP = {
+  "🟩": "g", "🟢": "g", "✅": "g",
+  "🟨": "y", "🟡": "y",
+  "⬛": "x", "⬜": "x", "🔲": "x", "🔳": "x", "🟫": "x", "⚫": "x", "⚪": "x",
+  "🟦": "b", "🔵": "b",
+  "🟧": "o", "🟠": "o",
+  "🟥": "r", "🔴": "r", "❌": "r", "🌋": "r",
+  "🟪": "p", "🟣": "p",
+};
 
-  if (name === "wordle") {
-    if (!wordle) return null;
-    const cells = { "🟩": "g", "🟨": "y", "⬛": "x", "⬜": "x", "🟧": "g", "🟦": "y" };
-    const rows = text.split(/\r?\n/).map((line) => line.replace(/\s/g, ""))
-      .filter((line) => /^[🟩🟨⬛⬜🟧🟦]+$/u.test(line))
-      .map((line) => Array.from(line, (cell) => cells[cell]).join(""));
-    const tries = wordle[1].toUpperCase();
-    const won = tries !== "X";
-    const validBoard = rows.length === (won ? +tries : 6) &&
-      rows.every((row, i) => row.length === 5 && (row === "ggggg") === (won && i === rows.length - 1));
-    return { score: `${tries}/6`, board: validBoard ? rows : null };
-  }
-
-  const formats = {
-    krillion: { host: "krillion.io", unit: "points?|pts\\.?" },
-    farflung: { host: "farflung.game", unit: "km|kilomet(?:er|re)s?" },
-    plain: { host: "playplain.app", unit: "m|met(?:er|re)s?" },
-    chartered: { host: "playchartered.com", unit: "points?|pts\\.?" }
-  };
-  const format = Object.prototype.hasOwnProperty.call(formats, name) && formats[name];
-  if (!format) return null;
-  const withoutLinks = text.replace(/(?:https?:\/\/|www\.)\S+/gi, "");
-  const lines = withoutLinks.split(/\r?\n/);
-  const source = Object.entries(formats).find(([label, { host }]) =>
-    new RegExp(`(?:^|[\\n\\s/])(?:www\\.)?${host.replace(".", "\\.")}(?=[/\\s]|$)`, "i").test(text) ||
-    lines.some((line) => new RegExp(`^\\s*(?:i played\\s+)?${label}\\b`, "i").test(line))
-  );
-  if (source && source[0] !== name) return null;
-
-  // The game header can contain a puzzle number. Only read it as a score
-  // when it has a score unit, a denominator, or an explicit score label.
-  const unit = new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*(?:${format.unit})(?![\\w/])`, "i");
-  const total = new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*(?:/|out of)\\s*(${scoreNumber})(?![\\w.,/])`, "i");
-  const labelled = new RegExp(`\\b(?:score|altitude|distance)\\s*[:=·]\\s*(${scoreNumber})(\\s*%)?`, "i");
+function extractEmojiBoard(text) {
+  const lines = text.split(/\r?\n/);
+  const hasStandardGreenYellow = /[🟩🟨🟢🟡]/u.test(text);
+  const rawRows = [];
   for (const line of lines) {
-    const match = line.match(total);
-    if (match && +normalize(match[2]) > 0 && +normalize(match[1]) <= +normalize(match[2])) {
-      return { score: `${normalize(match[1])}/${normalize(match[2])}` };
+    const cleaned = line.replace(/[\s\u200B-\u200D\uFE0E\uFE0F]/g, "");
+    if (!cleaned) continue;
+    const chars = Array.from(cleaned);
+    if (chars.length >= 3 && chars.length <= 10 && chars.every((c) => Object.prototype.hasOwnProperty.call(BOARD_TILE_MAP, c))) {
+      const mapped = chars.map((c) => {
+        // High-contrast Wordle uses orange=correct, blue=misplaced when no green/yellow exist
+        if (!hasStandardGreenYellow && c === "🟧") return "g";
+        if (!hasStandardGreenYellow && c === "🟦") return "y";
+        return BOARD_TILE_MAP[c];
+      }).join("");
+      rawRows.push(mapped);
     }
-    const measured = line.match(unit);
-    if (measured) return { score: normalize(measured[1]) };
-    const marked = line.match(labelled);
-    if (marked) return { score: normalize(marked[1]) + (marked[2] ? "%" : "") };
   }
-  const standalone = lines.map((line) => line.trim()).filter((line) => plainScore.test(line));
-  return source && standalone.length === 1 ? { score: normalize(standalone[0]) } : null;
+  if (!rawRows.length) return null;
+  // Keep rows matching the most common column width (handles headers/footers with stray emojis)
+  const counts = new Map();
+  for (const r of rawRows) counts.set(r.length, (counts.get(r.length) || 0) + 1);
+  let bestLen = 0, bestCount = 0;
+  for (const [len, c] of counts) {
+    if (c > bestCount) { bestLen = len; bestCount = c; }
+  }
+  const rows = rawRows.filter((r) => r.length === bestLen);
+  return rows.length >= 1 && rows.length <= 16 ? rows : null;
 }
 
-const wordleTileNames = { g: "Correct position", y: "Wrong position", x: "Absent" };
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-function renderWordleBoard(container, rows) {
+function detectGameFromText(text, gamesList = GAMES) {
+  const lower = text.toLowerCase();
+  const withoutLinks = text.replace(/(?:https?:\/\/|www\.)\S+/gi, "");
+  const firstLines = withoutLinks.split(/\r?\n/).slice(0, 4).join("\n");
+
+  // 1. Check URL / hostname match first (most specific)
+  for (const g of gamesList) {
+    const host = hostOf(g.url || "").toLowerCase();
+    if (host && host.length >= 4 && lower.includes(host)) return g;
+  }
+  // 2. Check game name at start of lines or as word boundary in first lines
+  const sorted = [...gamesList].sort((a, b) => b.name.length - a.name.length);
+  for (const g of sorted) {
+    const nm = g.name.trim();
+    if (nm.length < 3) continue;
+    const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(nm)}(?:$|[^a-z0-9])`, "i");
+    if (re.test(firstLines)) return g;
+  }
+  return null;
+}
+
+function parseSharedResult(game, input) {
+  const text = (input || "").trim().replace(/[\uFE0E\uFE0F]/g, "");
+  if (!text) return null;
+  const name = (game?.name || "").trim().toLowerCase();
+  const host = hostOf(game?.url || "").toLowerCase();
+
+  const scoreNumber = String.raw`(?:\d{1,3}(?:[, '\u00a0\u202f]\d{3})+|\d+)(?:\.\d+)?`;
+  const plainScore = new RegExp(`^(?:${scoreNumber}\\s*%?|(?:[1-9]\\d*|X)\\s*\\/\\s*(?:[1-9]\\d*|∞)|\\d+\\s*\\/\\s*\\d+)$`, "i");
+  const normalize = (score) => score.toUpperCase().replace(/[, '\u00a0\u202f]/g, "");
+
+  if (plainScore.test(text)) return { score: normalize(text), board: null };
+
+  // Check if pasted text clearly belongs to another game in the user's library
+  const detected = detectGameFromText(text, GAMES);
+  if (detected && game && detected.bit !== game.bit) {
+    const alt = parseSharedResult(detected, text);
+    if (alt && alt.score) {
+      return { wrongGame: detected, score: alt.score, board: alt.board || null };
+    }
+    return null;
+  }
+
+  const withoutLinks = text.replace(/(?:https?:\/\/|www\.)\S+/gi, "");
+  const lines = withoutLinks.split(/\r?\n/);
+  const board = extractEmojiBoard(text);
+
+  // 0. GeoGrid (3x3 country grid with rarity score, e.g. "GeoGrid #840\nScore: 42.5\n🟩🟩🟩...")
+  if (/geogrid/i.test(name) || /\bgeogrid\b/i.test(text) || /geogridgame\.com/i.test(text)) {
+    const ggScore = withoutLinks.match(/\b(?:score|rarity(?:\s+score)?)\s*[:=·]\s*(\d+(?:\.\d+)?)/i);
+    if (ggScore) {
+      return { score: ggScore[1], board };
+    }
+    const ggFrac = withoutLinks.match(/\b([0-9])\s*\/\s*9\b/);
+    if (ggFrac) {
+      return { score: `${ggFrac[1]}/9`, board };
+    }
+  }
+
+  // 1. Classic Wordle / Hardle / Worldle / Nerdle / Bandle / Kabloom / Phoodle / Tradle / etc. fraction header:
+  //    e.g. "Wordle 1,234 3/6*", "Hardle #42 4/8", "Kabloom #90 5/7", "Cosmillion 585/700", "Absurdle 4/∞"
+  const guessFracRe = /(?:^|[\s:–—-])((?:\d{1,3}(?:,\d{3})+|\d+)|X)\s*\/\s*((?:\d{1,3}(?:,\d{3})+|[1-9]\d*)|∞)\*?(?=[\s.,)!?(*]|$)/i;
+  for (const line of lines.slice(0, 6)) {
+    // Skip date-like strings such as 12/04/2026
+    const noDates = line.replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, "");
+    const m = noDates.match(guessFracRe);
+    if (m) {
+      const tries = normalize(m[1]);
+      const max = m[2] === "∞" ? "∞" : normalize(m[2]);
+      const maxNum = max === "∞" ? 99 : parseInt(max, 10);
+      const tryNum = tries === "X" ? maxNum : parseInt(tries, 10);
+      if (maxNum > 0 && (tries === "X" || tryNum <= maxNum || max === "∞")) {
+        return { score: `${tries}/${max}`, board };
+      }
+    }
+  }
+
+  // 2. Connections (NYT): 4-column colored rows (🟨🟩🟦🟪)
+  if (/connections/i.test(name) || /connections/i.test(text)) {
+    if (board && board.every((r) => r.length === 4)) {
+      const solvedGroups = board.filter((r) => /^([gybp])\1{3}$/.test(r)).length;
+      const mistakes = board.length - solvedGroups;
+      if (solvedGroups === 4) {
+        return { score: `${mistakes === 0 ? "4/4" : `4/4 (${mistakes}m)`}`, board };
+      }
+      return { score: `${solvedGroups}/4`, board };
+    }
+  }
+
+  // 3. Framed single-row emoji format: "🎥 🟥 🟥 🟩 ⬛ ⬛ ⬛"
+  if (/framed/i.test(name) || /🎥|🎬/.test(text)) {
+    const framedRow = Array.from(text).filter((c) => c === "🟥" || c === "🟩" || c === "⬛" || c === "⬜");
+    if (framedRow.length >= 3 && framedRow.length <= 8) {
+      const winIdx = framedRow.indexOf("🟩");
+      const score = winIdx >= 0 ? `${winIdx + 1}/${framedRow.length}` : `X/${framedRow.length}`;
+      return { score, board: null };
+    }
+  }
+
+  // 4. Quordle / Octordle keycap numbers (e.g. 3️⃣ 5️⃣ 4️⃣ 6️⃣ or 🟥 for miss)
+  if (/quordle|octordle|dordle/i.test(name) || /quordle|octordle|dordle/i.test(text)) {
+    const keycaps = text.match(/[1-9]\u20E3|🔟|🟥/gu);
+    if (keycaps && keycaps.length >= 2) {
+      const solved = keycaps.filter((k) => k !== "🟥").length;
+      return { score: `${solved}/${keycaps.length}`, board: null };
+    }
+  }
+
+  // 5. Strands hints count (🔵🟡💡)
+  if (/strands/i.test(name) || /strands/i.test(text)) {
+    const hints = (text.match(/💡/gu) || []).length;
+    if (/[🔵🟡]/u.test(text)) {
+      return { score: hints === 0 ? "0 hints" : `${hints} hint${hints === 1 ? "" : "s"}`, board: null };
+    }
+  }
+
+  // 6. Globle / Contexto / Semantle / Hardle / Peakle / Clueffy "N guesses" / "N steps" / "N clues" / "= N"
+  const guessesRe = /\b(\d+)\s*(?:guesses|tries|attempts|steps|climbs?|clues|rounds?)\b/i;
+  const guessesMatch = withoutLinks.match(guessesRe);
+  if (guessesMatch) {
+    return { score: guessesMatch[1], board };
+  }
+  const equalsGuess = withoutLinks.match(/[⬜🟨🟧🟥🟩🟢🟡🔴⚫⚪]\s*=\s*(\d+)\b/u);
+  if (equalsGuess) {
+    return { score: equalsGuess[1], board };
+  }
+
+  // 7. Known unit / total / labelled formats (Krillion, Farflung, Plain, Chartered, Uncommet, Cosmillion, Stranded, Clueffy, Chainle, Peakle, TimeGuessr, Chronophoto, etc.)
+  const knownUnits = {
+    krillion: "points?|pts\\.?",
+    uncommet: "points?|pts\\.?|km|ly|light[- ]?years?",
+    cosmillion: "points?|pts\\.?|km|ly|light[- ]?years?",
+    stranded: "points?|pts\\.?|km|ly|light[- ]?years?",
+    clueffy: "points?|pts\\.?|m|km",
+    chainle: "points?|pts\\.?",
+    peakle: "steps|m|met(?:er|re)s?|ft|feet",
+    farflung: "km|kilomet(?:er|re)s?",
+    plain: "m|met(?:er|re)s?",
+    chartered: "points?|pts\\.?",
+    timeguessr: "points?|pts\\.?",
+    chronophoto: "points?|pts\\.?",
+  };
+  const unitPat = knownUnits[name] || "points?|pts\\.?|km|kilomet(?:er|re)s?|m|met(?:er|re)s?|ft|mi";
+  const unitRe = new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*(?:${unitPat})(?![\\w/])`, "i");
+  const totalRe = new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*(?:/|out of)\\s*(${scoreNumber})(?![\\w.,/])`, "i");
+  const labelledRe = new RegExp(`\\b(?:score|total|points|altitude|height|distance|accuracy|result|rarity|climb)\\s*[:=·]\\s*(${scoreNumber})(\\s*%)?`, "i");
+  const pctRe = new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*%`, "i");
+
+  for (const line of lines) {
+    const match = line.match(totalRe);
+    if (match && +normalize(match[2]) > 0 && +normalize(match[1]) <= +normalize(match[2])) {
+      return { score: `${normalize(match[1])}/${normalize(match[2])}`, board };
+    }
+    const measured = line.match(unitRe);
+    if (measured) return { score: normalize(measured[1]), board };
+    const marked = line.match(labelledRe);
+    if (marked) return { score: normalize(marked[1]) + (marked[2] ? "%" : ""), board };
+  }
+  for (const line of lines) {
+    const pct = line.match(pctRe);
+    if (pct) return { score: `${normalize(pct[1])}%`, board };
+  }
+
+  // 7b. Emoji-prefixed metric fallback (e.g. "🚀 640", "⛰️ 12", "🏆 2,450") when text mentions the game
+  const mentionsGame = (name.length >= 3 && new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(text)) ||
+    (host.length >= 4 && text.toLowerCase().includes(host));
+  if (mentionsGame) {
+    const emojiMetric = withoutLinks.match(new RegExp(`[🚀⛰🏔🌋🏆⭐🎯👽🛸🔥]\\s*(${scoreNumber})\\b`, "u"));
+    if (emojiMetric) return { score: normalize(emojiMetric[1]), board };
+  }
+
+  // 8. Emoji-grid-only fallback (e.g. Hardle or any Wordle clone where only the grid or title + grid is copied)
+  if (board && board.length >= 1) {
+    const lastRow = board[board.length - 1];
+    const allCorrect = /^g+$/.test(lastRow);
+    const maxTries = Math.max(6, board.length);
+    const score = allCorrect
+      ? `${board.length}/${maxTries}`
+      : (board.length >= 6 ? `X/${maxTries}` : `${board.length}/${maxTries}`);
+    return { score, board };
+  }
+
+  // 9. Standalone score line if text mentions game name or host
+  const standalone = lines.map((line) => line.trim()).filter((line) => plainScore.test(line));
+  if (mentionsGame && standalone.length === 1) {
+    return { score: normalize(standalone[0]), board: null };
+  }
+
+  return null;
+}
+
+const wordleTileNames = {
+  g: "Correct",
+  y: "Misplaced",
+  x: "Absent",
+  b: "Blue",
+  o: "Orange",
+  r: "Red",
+  p: "Purple",
+};
+
+function renderWordleBoard(container, rows, compact = false) {
   container.replaceChildren();
-  if (!Array.isArray(rows) || !rows.length || rows.some((row) => !/^[gyx]{5}$/.test(row))) return;
+  if (!Array.isArray(rows) || !rows.length || rows.some((row) => !/^[gyxborp]{3,10}$/.test(row))) return;
+  const cols = rows[0].length;
   const board = document.createElement("div");
-  board.className = "wordle-board";
+  board.className = "wordle-board" + (compact ? " compact" : "");
+  const tileSize = compact
+    ? (cols <= 5 ? "16px" : "13px")
+    : (cols <= 5 ? "clamp(22px, 7vw, 36px)" : "clamp(16px, 5vw, 28px)");
+  board.style.gridTemplateColumns = compact
+    ? `repeat(${cols}, ${tileSize})`
+    : `1.5rem repeat(${cols}, ${tileSize})`;
   board.setAttribute("role", "img");
   board.setAttribute("aria-label", rows.map((row, i) =>
-    `Guess ${i + 1}: ${Array.from(row, (cell) => wordleTileNames[cell]).join(", ")}`
+    `Guess ${i + 1}: ${Array.from(row, (cell) => wordleTileNames[cell] || cell).join(", ")}`
   ).join("; "));
+  const usedColors = new Set();
   rows.forEach((row, i) => {
-    const number = document.createElement("span");
-    number.className = "wordle-guess";
-    number.textContent = i + 1;
-    board.append(number);
+    if (!compact) {
+      const number = document.createElement("span");
+      number.className = "wordle-guess";
+      number.textContent = i + 1;
+      board.append(number);
+    }
     for (const cell of row) {
+      usedColors.add(cell);
       const tile = document.createElement("span");
       tile.className = "wordle-tile";
       tile.dataset.result = cell;
-      tile.title = wordleTileNames[cell];
+      tile.title = wordleTileNames[cell] || "";
       board.append(tile);
     }
   });
+  if (compact) {
+    container.append(board);
+    return;
+  }
   const legend = document.createElement("div");
   legend.className = "wordle-legend";
   for (const [result, label] of Object.entries(wordleTileNames)) {
+    if (!usedColors.has(result)) continue;
     const item = document.createElement("span");
     item.dataset.result = result;
     item.textContent = label;
@@ -1148,6 +1361,9 @@ function renderWordleBoard(container, rows) {
 function renderWordleStats(bit) {
   const card = $("wordleCard");
   const select = $("wordleDate");
+  const titleEl = card.querySelector(".chart-title");
+  const game = GAMES.find((g) => g.bit === bit);
+  if (titleEl) titleEl.textContent = `${game ? game.name : "Wordle"} boards`;
   const previous = select.value;
   const dates = Object.keys(wordleBoards).filter((day) => wordleBoards[day]?.[bit])
     .map(Number).sort((a, b) => b - a);
@@ -1185,7 +1401,7 @@ function openScoreModal(game, day) {
   quick.innerHTML = "";
   let presets = [];
   const lname = game.name.toLowerCase();
-  if (lname.includes("wordle")) {
+  if (/(?:wordle|hardle|worldle|nerdle|framed|bandle|phoodle|tradle|flagdle|flagle|costcodle|heardle)/i.test(lname)) {
     presets = ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6", "X/6"];
   }
 
@@ -1220,15 +1436,50 @@ function previewScoreImport(text) {
   const previous = importedScore;
   importedScore = parseSharedResult(currentScoreGame, text);
   const status = $("pasteStatus");
+  status.replaceChildren();
   if (!importedScore) {
     if (previous?.score === field.value) field.value = getScore(currentScoreGame.bit, currentScoreDay);
     status.textContent = text.trim() ? "No score found for this game. Paste a full result or enter the score above." : "";
     renderWordleBoard($("scoreWordleBoard"), wordleBoards[currentScoreDay]?.[currentScoreGame.bit]);
     return;
   }
+  if (importedScore.wrongGame) {
+    const target = importedScore.wrongGame;
+    const detectedResult = { score: importedScore.score, board: importedScore.board };
+    importedScore = null;
+    status.append(`Looks like ${target.name} (${detectedResult.score}). `);
+    const switchBtn = document.createElement("button");
+    switchBtn.type = "button";
+    switchBtn.className = "inline-link-btn";
+    switchBtn.textContent = `Save to ${target.name}`;
+    switchBtn.onclick = () => {
+      setScore(target.bit, currentScoreDay, detectedResult.score, detectedResult.board);
+      scoreModal.close();
+      showToastMessage(`Saved ${detectedResult.score} to ${target.name}`);
+    };
+    status.append(switchBtn);
+    renderWordleBoard($("scoreWordleBoard"), detectedResult.board);
+    return;
+  }
   field.value = importedScore.score;
-  status.textContent = `Found ${importedScore.score}. Select Save to record it for ${fmtDay(currentScoreDay)}.`;
+  status.textContent = `Found ${importedScore.score}${importedScore.board ? " + board" : ""}. Select Save to record it for ${fmtDay(currentScoreDay)}.`;
   renderWordleBoard($("scoreWordleBoard"), importedScore.board);
+}
+
+function showToastMessage(msg) {
+  const el = $("toast");
+  $("toastText").textContent = msg;
+  $("toastPaste").hidden = true;
+  $("toastScore").hidden = true;
+  $("undo").hidden = true;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.hidden = true;
+    $("toastPaste").hidden = false;
+    $("toastScore").hidden = false;
+    $("undo").hidden = false;
+  }, 3200);
 }
 
 $("shareInput").addEventListener("input", (event) => previewScoreImport(event.target.value));
@@ -1408,10 +1659,13 @@ $("closeScoresLog").addEventListener("click", () => scoresLogModal.close());
 scoresLogModal.addEventListener("click", (e) => { if (e.target === scoresLogModal) scoresLogModal.close(); });
 
 /* ---------- glue ---------- */
+let activeTab = "today";
+
 function render() {
   renderList();
   renderCal();
   renderStatsSection();
+  if (typeof renderBrowse === "function" && activeTab === "browse") renderBrowse();
 }
 
 function openGame(g) {
@@ -1428,8 +1682,9 @@ $("next").addEventListener("click", () => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (activeTab !== "today") return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target.closest("input, dialog")) return;
+  if (e.target.closest("input, textarea, select, dialog")) return;
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= Math.min(9, GAMES.length)) openGame(GAMES[n - 1]);
   else if (e.key.toLowerCase() === "n") $("next").click();
@@ -1696,7 +1951,657 @@ async function initSync() {
   } catch {
     if (currentUser) setSyncIndicator("error");
   }
+  if (activeTab === "groups") renderGroupsTab();
 }
+
+/* ---------- tabs navigation ---------- */
+function setActiveTab(tab) {
+  if (!["today", "browse", "groups"].includes(tab)) tab = "today";
+  activeTab = tab;
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    const on = btn.dataset.tab === tab;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-selected", String(on));
+  });
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.panel !== tab;
+  });
+  if (tab === "browse") renderBrowse();
+  if (tab === "groups") renderGroupsTab();
+}
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setActiveTab(btn.dataset.tab);
+    if (location.hash !== `#${btn.dataset.tab}`) {
+      history.replaceState(null, "", `#${btn.dataset.tab}`);
+    }
+  });
+});
+
+if ($("emptyBrowse")) {
+  $("emptyBrowse").addEventListener("click", () => setActiveTab("browse"));
+}
+
+/* ---------- global smart paste ---------- */
+async function readClipboardText() {
+  try {
+    if (typeof NATIVE?.readClipboard === "function") return NATIVE.readClipboard() || "";
+    if (navigator.clipboard?.readText) return (await navigator.clipboard.readText()) || "";
+  } catch {}
+  return "";
+}
+
+async function copyClipboardText(text) {
+  if (typeof NATIVE?.copyClipboard === "function") {
+    try { NATIVE.copyClipboard(text); return true; } catch {}
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {}
+  return false;
+}
+
+if ($("globalSmartPaste")) {
+  $("globalSmartPaste").addEventListener("click", async () => {
+    const text = await readClipboardText();
+    if (!text.trim()) {
+      const target = GAMES.find((g) => !getScore(g.bit, today())) || GAMES[0];
+      if (!target) { showToastMessage("Add a game first."); return; }
+      openScoreModal(target, today());
+      $("pastePanel").hidden = false;
+      $("shareInput").focus();
+      $("pasteStatus").textContent = "Paste your copied game result here.";
+      return;
+    }
+    const detected = detectGameFromText(text, GAMES);
+    if (detected) {
+      openScoreModal(detected, today());
+      $("pastePanel").hidden = false;
+      $("shareInput").value = text;
+      previewScoreImport(text);
+      return;
+    }
+    // Try matching against every game in library (e.g. grid-only Wordle/Hardle paste)
+    const fallback = GAMES.find((g) => {
+      const r = parseSharedResult(g, text);
+      return r && !r.wrongGame && r.score;
+    });
+    if (fallback) {
+      openScoreModal(fallback, today());
+      $("pastePanel").hidden = false;
+      $("shareInput").value = text;
+      previewScoreImport(text);
+      return;
+    }
+    showToastMessage("Couldn't detect a game in your clipboard. Open a game's +score to paste manually.");
+  });
+}
+
+/* ---------- browse game library ---------- */
+let browseCategory = "All";
+let browseQuery = "";
+
+function normalizeGameUrl(url) {
+  return (url || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+}
+
+function findInLibrary(item) {
+  const itemHost = hostOf(item.url).toLowerCase();
+  const itemUrl = normalizeGameUrl(item.url);
+  const itemName = item.name.trim().toLowerCase();
+  return GAMES.find((g) => {
+    const gUrl = normalizeGameUrl(g.url);
+    const gName = g.name.trim().toLowerCase();
+    return gUrl === itemUrl || gName === itemName || (itemHost && hostOf(g.url).toLowerCase() === itemHost && gName === itemName);
+  });
+}
+
+function addCatalogGame(item) {
+  if (findInLibrary(item)) return;
+  if (cfg.next >= MAX_BITS) {
+    showToastMessage(`Library full (max ${MAX_BITS} games).`);
+    return;
+  }
+  GAMES.push({
+    bit: cfg.next++,
+    name: item.name,
+    url: item.url,
+    blurb: item.blurb || "",
+  });
+  gamesChanged();
+  renderBrowse();
+  showToastMessage(`Added ${item.name} to your library`);
+}
+
+function removeCatalogGame(item) {
+  const existing = findInLibrary(item);
+  if (!existing) return;
+  const idx = GAMES.indexOf(existing);
+  if (idx >= 0) {
+    GAMES.splice(idx, 1);
+    gamesChanged();
+    renderBrowse();
+    showToastMessage(`Removed ${item.name} from your library`);
+  }
+}
+
+function renderBrowse() {
+  const catalog = Array.isArray(window.GAME_CATALOG) ? window.GAME_CATALOG : [];
+  const catsWrap = $("browseCategories");
+  const grid = $("browseGrid");
+  if (!catsWrap || !grid) return;
+
+  const categories = ["All", ...new Set(catalog.map((g) => g.category))];
+  catsWrap.innerHTML = "";
+  categories.forEach((cat) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "filter-pill" + (browseCategory === cat ? " active" : "");
+    btn.textContent = cat;
+    btn.onclick = () => { browseCategory = cat; renderBrowse(); };
+    catsWrap.appendChild(btn);
+  });
+
+  const q = browseQuery.trim().toLowerCase();
+  const filtered = catalog.filter((item) => {
+    if (browseCategory !== "All" && item.category !== browseCategory) return false;
+    if (!q) return true;
+    return item.name.toLowerCase().includes(q) ||
+      item.blurb.toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q) ||
+      hostOf(item.url).toLowerCase().includes(q);
+  });
+
+  if ($("browseSub")) {
+    $("browseSub").textContent = `${GAMES.length} in your library · ${catalog.length} curated games`;
+  }
+
+  grid.innerHTML = "";
+  if (!filtered.length) {
+    const empty = document.createElement("div");
+    empty.className = "scores-empty";
+    empty.textContent = "No games match that search. Use '+ Custom' to add any daily game URL.";
+    grid.appendChild(empty);
+    return;
+  }
+
+  filtered.forEach((item) => {
+    const inLib = !!findInLibrary(item);
+    const card = document.createElement("div");
+    card.className = "browse-card" + (inLib ? " added" : "");
+
+    const info = document.createElement("div");
+    info.className = "browse-card-info";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "browse-card-title";
+    const nameEl = document.createElement("span");
+    nameEl.className = "name";
+    nameEl.textContent = item.name;
+    const catEl = document.createElement("span");
+    catEl.className = "browse-tag";
+    catEl.textContent = item.category;
+    titleRow.append(nameEl, catEl);
+    if (item.smartPaste) {
+      const sp = document.createElement("span");
+      sp.className = "browse-tag smart";
+      sp.textContent = "Smart paste";
+      titleRow.appendChild(sp);
+    }
+
+    const blurbEl = document.createElement("p");
+    blurbEl.className = "browse-blurb";
+    blurbEl.textContent = item.blurb;
+
+    const hostEl = document.createElement("a");
+    hostEl.className = "browse-host";
+    hostEl.href = item.url;
+    hostEl.target = "_blank";
+    hostEl.rel = "noopener";
+    hostEl.textContent = hostOf(item.url);
+    if (NATIVE) {
+      hostEl.addEventListener("click", (e) => { e.preventDefault(); NATIVE.open(item.url); });
+    }
+
+    info.append(titleRow, blurbEl, hostEl);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = inLib ? "ghost browse-toggle-btn in-lib" : "primary browse-toggle-btn";
+    btn.textContent = inLib ? "Added ✓" : "+ Add";
+    btn.title = inLib ? `Remove ${item.name} from your library` : `Add ${item.name} to your library`;
+    btn.onclick = () => {
+      if (inLib) removeCatalogGame(item);
+      else addCatalogGame(item);
+    };
+
+    card.append(info, btn);
+    grid.appendChild(card);
+  });
+}
+
+if ($("browseSearch")) {
+  $("browseSearch").addEventListener("input", (e) => {
+    browseQuery = e.target.value;
+    renderBrowse();
+  });
+}
+if ($("browseCustomBtn")) {
+  $("browseCustomBtn").addEventListener("click", () => {
+    renderEditor();
+    editor.showModal();
+  });
+}
+
+/* ---------- groups & friend scores ---------- */
+let userGroups = [];
+let activeGroupId = null;
+let groupViewDay = today();
+let groupViewMode = "game"; // "game" | "member"
+let groupScoresData = null;
+let groupsLoadedOnce = false;
+
+function renderGroupsTab() {
+  const signedOut = $("groupsSignedOut");
+  const signedIn = $("groupsSignedIn");
+  if (!signedOut || !signedIn) return;
+  if (!currentUser) {
+    signedOut.hidden = false;
+    signedIn.hidden = true;
+    return;
+  }
+  signedOut.hidden = true;
+  signedIn.hidden = false;
+  if (!groupsLoadedOnce) {
+    loadGroups();
+  } else {
+    renderGroupTabs();
+    if (activeGroupId) loadGroupScores();
+  }
+}
+
+async function loadGroups() {
+  if (!currentUser) return;
+  try {
+    const res = await apiFetch("/api/groups", { method: "GET" });
+    userGroups = Array.isArray(res.groups) ? res.groups : [];
+    groupsLoadedOnce = true;
+    if (!userGroups.some((g) => g.id === activeGroupId)) {
+      activeGroupId = userGroups[0] ? userGroups[0].id : null;
+    }
+    renderGroupTabs();
+    if (activeGroupId) {
+      await loadGroupScores();
+    } else {
+      $("groupsEmpty").hidden = false;
+      $("groupDetail").hidden = true;
+    }
+  } catch (err) {
+    if (err.status === 401) {
+      currentUser = null;
+      renderGroupsTab();
+    } else {
+      $("groupScoresBody").innerHTML = `<div class="scores-empty">Could not load groups: ${err.message}</div>`;
+    }
+  }
+}
+
+function renderGroupTabs() {
+  const wrap = $("groupTabs");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  if (!userGroups.length) {
+    $("groupsEmpty").hidden = false;
+    $("groupDetail").hidden = true;
+    return;
+  }
+  $("groupsEmpty").hidden = true;
+  $("groupDetail").hidden = false;
+  userGroups.forEach((g) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "filter-pill" + (g.id === activeGroupId ? " active" : "");
+    btn.textContent = `${g.name} (${g.member_count})`;
+    btn.onclick = () => {
+      activeGroupId = g.id;
+      renderGroupTabs();
+      loadGroupScores();
+    };
+    wrap.appendChild(btn);
+  });
+}
+
+async function loadGroupScores() {
+  if (!currentUser || !activeGroupId) return;
+  const body = $("groupScoresBody");
+  body.innerHTML = `<div class="scores-empty">Loading scores…</div>`;
+  updateGroupDayNav();
+  try {
+    const res = await apiFetch(`/api/groups/${activeGroupId}/scores?day=${groupViewDay}`, { method: "GET" });
+    groupScoresData = res;
+    renderGroupDetail();
+  } catch (err) {
+    body.innerHTML = `<div class="scores-empty">Could not load group scores: ${err.message}</div>`;
+  }
+}
+
+function updateGroupDayNav() {
+  const t = today();
+  $("groupDayLabel").textContent = groupViewDay === t ? "Today" : groupViewDay === t - 1 ? "Yesterday" : fmtDay(groupViewDay);
+  $("groupNextDay").disabled = groupViewDay >= t;
+  $("groupTodayBtn").hidden = groupViewDay === t;
+}
+
+function compareScoresForRank(a, b, gameName) {
+  if (a.score && !b.score) return -1;
+  if (!a.score && b.score) return 1;
+  if (a.played && !b.played) return -1;
+  if (!a.played && b.played) return 1;
+  if (a.score && b.score) {
+    const pa = parseScore(a.score, gameName);
+    const pb = parseScore(b.score, gameName);
+    if (pa && pb && pa.value !== null && pb.value !== null && pa.type === pb.type) {
+      if (pa.lowerIsBetter) return pa.value - pb.value;
+      return pb.value - pa.value;
+    }
+  }
+  return a.username.localeCompare(b.username);
+}
+
+function renderGroupDetail() {
+  if (!groupScoresData) return;
+  const { group, members } = groupScoresData;
+  $("activeGroupName").textContent = group.name;
+  $("activeGroupMembers").textContent = `${group.member_count} ${group.member_count === 1 ? "member" : "members"} · ${group.members.map((m) => m.username).join(", ")}`;
+  $("activeGroupCode").textContent = group.invite_code;
+  const leaveBtn = $("leaveGroupBtn");
+  leaveBtn.textContent = group.is_owner && group.member_count === 1 ? "Delete" : "Leave";
+  leaveBtn.classList.remove("armed");
+
+  updateGroupDayNav();
+  document.querySelectorAll("[data-gview]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.gview === groupViewMode);
+  });
+
+  const body = $("groupScoresBody");
+  body.innerHTML = "";
+
+  if (groupViewMode === "game") {
+    renderGroupByGame(body, members);
+  } else {
+    renderGroupByMember(body, members);
+  }
+}
+
+function renderGroupByGame(body, members) {
+  // Collect all unique games across group members, keyed by lowercase name
+  const gameMap = new Map();
+  for (const m of members) {
+    for (const g of m.games) {
+      const key = g.name.trim().toLowerCase();
+      if (!gameMap.has(key)) {
+        gameMap.set(key, { name: g.name, host: g.host, url: g.url, entries: [] });
+      }
+      gameMap.get(key).entries.push({
+        userId: m.id,
+        username: m.username,
+        is_me: m.is_me,
+        played: g.played,
+        score: g.score,
+        board: g.board,
+        streak: g.streak,
+      });
+    }
+  }
+
+  const myGameNames = new Set(GAMES.map((g) => g.name.trim().toLowerCase()));
+  const sortedGames = [...gameMap.values()].sort((a, b) => {
+    const aPlayed = a.entries.filter((e) => e.played).length;
+    const bPlayed = b.entries.filter((e) => e.played).length;
+    if (bPlayed !== aPlayed) return bPlayed - aPlayed;
+    const aMine = myGameNames.has(a.name.trim().toLowerCase()) ? 1 : 0;
+    const bMine = myGameNames.has(b.name.trim().toLowerCase()) ? 1 : 0;
+    if (bMine !== aMine) return bMine - aMine;
+    return b.entries.length - a.entries.length;
+  });
+
+  if (!sortedGames.length) {
+    body.innerHTML = `<div class="scores-empty">No games found for this group yet.</div>`;
+    return;
+  }
+
+  sortedGames.forEach((gameGroup) => {
+    const card = document.createElement("div");
+    card.className = "group-game-card";
+
+    const head = document.createElement("div");
+    head.className = "group-game-head";
+    const title = document.createElement("span");
+    title.className = "group-game-name";
+    title.textContent = gameGroup.name;
+    const playedCnt = gameGroup.entries.filter((e) => e.played).length;
+    const sub = document.createElement("span");
+    sub.className = "group-game-sub";
+    sub.textContent = `${playedCnt}/${gameGroup.entries.length} played`;
+    head.append(title, sub);
+    card.appendChild(head);
+
+    const rowsWrap = document.createElement("div");
+    rowsWrap.className = "group-score-rows";
+
+    const sortedEntries = [...gameGroup.entries].sort((a, b) => compareScoresForRank(a, b, gameGroup.name));
+    sortedEntries.forEach((entry) => {
+      const rowWrap = document.createElement("div");
+      rowWrap.className = "group-score-entry";
+
+      const row = document.createElement("div");
+      row.className = "group-score-row" + (entry.is_me ? " is-me" : "") + (!entry.played ? " not-played" : "");
+
+      const userSpan = document.createElement("span");
+      userSpan.className = "group-user";
+      userSpan.textContent = entry.is_me ? `${entry.username} (you)` : entry.username;
+
+      const right = document.createElement("div");
+      right.className = "group-row-right";
+
+      if (entry.streak > 1) {
+        const st = document.createElement("span");
+        st.className = "streak";
+        st.textContent = `${entry.streak}d`;
+        right.appendChild(st);
+      }
+
+      if (entry.score) {
+        const pill = document.createElement(entry.board ? "button" : "span");
+        if (entry.board) pill.type = "button";
+        pill.className = "group-score-badge has-score" + (entry.board ? " has-board" : "");
+        pill.textContent = entry.board ? `${entry.score} ▦` : entry.score;
+        if (entry.board) {
+          pill.title = "Toggle board preview";
+          const boardBox = document.createElement("div");
+          boardBox.className = "group-board-preview";
+          boardBox.hidden = true;
+          renderWordleBoard(boardBox, entry.board, true);
+          pill.onclick = () => { boardBox.hidden = !boardBox.hidden; };
+          rowWrap.append(row, boardBox);
+        }
+        right.appendChild(pill);
+      } else if (entry.played) {
+        const pill = document.createElement("span");
+        pill.className = "group-score-badge played";
+        pill.textContent = "Played ✓";
+        right.appendChild(pill);
+      } else {
+        const pill = document.createElement("span");
+        pill.className = "group-score-badge pending";
+        pill.textContent = "—";
+        right.appendChild(pill);
+      }
+
+      row.append(userSpan, right);
+      if (!rowWrap.firstChild) rowWrap.appendChild(row);
+      rowsWrap.appendChild(rowWrap);
+    });
+
+    card.appendChild(rowsWrap);
+    body.appendChild(card);
+  });
+}
+
+function renderGroupByMember(body, members) {
+  const sorted = [...members].sort((a, b) => b.played_count - a.played_count || a.username.localeCompare(b.username));
+  sorted.forEach((m) => {
+    const card = document.createElement("div");
+    card.className = "group-game-card";
+
+    const head = document.createElement("div");
+    head.className = "group-game-head";
+    const title = document.createElement("span");
+    title.className = "group-game-name";
+    title.textContent = m.is_me ? `${m.username} (you)` : m.username;
+    const sub = document.createElement("span");
+    sub.className = "group-game-sub";
+    sub.textContent = `${m.played_count}/${m.total_games} played`;
+    head.append(title, sub);
+    card.appendChild(head);
+
+    const chips = document.createElement("div");
+    chips.className = "group-member-chips";
+    m.games.forEach((g) => {
+      const chip = document.createElement("span");
+      chip.className = "group-member-chip" + (g.score ? " has-score" : g.played ? " played" : "");
+      chip.textContent = g.score ? `${g.name}: ${g.score}` : g.played ? `${g.name} ✓` : g.name;
+      chips.appendChild(chip);
+    });
+    card.appendChild(chips);
+    body.appendChild(card);
+  });
+}
+
+if ($("toggleCreateGroupBtn")) {
+  $("toggleCreateGroupBtn").addEventListener("click", () => {
+    $("joinGroupForm").hidden = true;
+    $("createGroupForm").hidden = !$("createGroupForm").hidden;
+    if (!$("createGroupForm").hidden) $("createGroupName").focus();
+  });
+}
+if ($("cancelCreateGroup")) {
+  $("cancelCreateGroup").addEventListener("click", () => { $("createGroupForm").hidden = true; });
+}
+if ($("toggleJoinGroupBtn")) {
+  $("toggleJoinGroupBtn").addEventListener("click", () => {
+    $("createGroupForm").hidden = true;
+    $("joinGroupForm").hidden = !$("joinGroupForm").hidden;
+    if (!$("joinGroupForm").hidden) $("joinGroupCode").focus();
+  });
+}
+if ($("cancelJoinGroup")) {
+  $("cancelJoinGroup").addEventListener("click", () => { $("joinGroupForm").hidden = true; });
+}
+
+if ($("createGroupForm")) {
+  $("createGroupForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const note = $("createGroupNote");
+    const name = $("createGroupName").value.trim();
+    if (!name) return;
+    note.textContent = "Creating…";
+    try {
+      const res = await apiFetch("/api/groups", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      $("createGroupName").value = "";
+      $("createGroupForm").hidden = true;
+      note.textContent = "";
+      activeGroupId = res.group.id;
+      await loadGroups();
+      showToastMessage(`Created "${res.group.name}" · Code: ${res.group.invite_code}`);
+    } catch (err) {
+      note.textContent = err.message || "Could not create group.";
+    }
+  });
+}
+
+if ($("joinGroupForm")) {
+  $("joinGroupForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const note = $("joinGroupNote");
+    const invite_code = $("joinGroupCode").value.trim();
+    if (!invite_code) return;
+    note.textContent = "Joining…";
+    try {
+      const res = await apiFetch("/api/groups/join", {
+        method: "POST",
+        body: JSON.stringify({ invite_code }),
+      });
+      $("joinGroupCode").value = "";
+      $("joinGroupForm").hidden = true;
+      note.textContent = "";
+      activeGroupId = res.group.id;
+      await loadGroups();
+      showToastMessage(`Joined "${res.group.name}"`);
+    } catch (err) {
+      note.textContent = err.message || "Could not join group.";
+    }
+  });
+}
+
+if ($("copyInviteBtn")) {
+  $("copyInviteBtn").addEventListener("click", async () => {
+    const code = $("activeGroupCode").textContent.trim();
+    if (!code) return;
+    const ok = await copyClipboardText(code);
+    showToastMessage(ok ? `Copied invite code ${code}` : `Invite code: ${code}`);
+  });
+}
+
+if ($("leaveGroupBtn")) {
+  $("leaveGroupBtn").addEventListener("click", async () => {
+    const btn = $("leaveGroupBtn");
+    if (!activeGroupId) return;
+    if (!btn.classList.contains("armed")) {
+      btn.classList.add("armed");
+      btn.textContent = "Sure?";
+      return;
+    }
+    try {
+      await apiFetch(`/api/groups/${activeGroupId}/leave`, { method: "DELETE" });
+      activeGroupId = null;
+      await loadGroups();
+      showToastMessage("Left group");
+    } catch (err) {
+      showToastMessage(err.message || "Could not leave group");
+    }
+  });
+}
+
+if ($("groupPrevDay")) {
+  $("groupPrevDay").addEventListener("click", () => { groupViewDay--; loadGroupScores(); });
+}
+if ($("groupNextDay")) {
+  $("groupNextDay").addEventListener("click", () => {
+    if (groupViewDay < today()) { groupViewDay++; loadGroupScores(); }
+  });
+}
+if ($("groupTodayBtn")) {
+  $("groupTodayBtn").addEventListener("click", () => { groupViewDay = today(); loadGroupScores(); });
+}
+if ($("refreshGroupBtn")) {
+  $("refreshGroupBtn").addEventListener("click", () => loadGroupScores());
+}
+document.querySelectorAll("[data-gview]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    groupViewMode = btn.dataset.gview;
+    renderGroupDetail();
+  });
+});
+
+// Restore tab from URL hash if present
+if (location.hash === "#browse") setActiveTab("browse");
+else if (location.hash === "#groups") setActiveTab("groups");
 
 buildList();
 render();

@@ -31,15 +31,26 @@
       </div>
     </header>
 
+    <nav class="tab-nav" role="tablist" aria-label="Views">
+      <button type="button" class="tab-btn active" data-tab="today" role="tab" aria-selected="true">Today</button>
+      <button type="button" class="tab-btn" data-tab="browse" role="tab" aria-selected="false">Browse</button>
+      <button type="button" class="tab-btn" data-tab="groups" role="tab" aria-selected="false">Groups</button>
+    </nav>
+
+    <div class="tab-panel" id="tabToday" data-panel="today">
     <ol class="games" id="games"></ol>
     <div class="empty" id="empty" hidden>
       <p>No games yet.</p>
-      <button class="ghost" id="emptyAdd">Add a game</button>
+      <div class="empty-actions">
+        <button class="primary" id="emptyBrowse">Browse games</button>
+        <button class="ghost" id="emptyAdd">Add custom</button>
+      </div>
     </div>
 
     <footer>
       <div class="actions">
         <button class="ghost" id="next">Next unplayed <kbd>N</kbd></button>
+        <button class="ghost" id="globalSmartPaste" title="Detect game & score from clipboard">Smart paste</button>
         <button class="ghost" id="edit">Edit games</button>
         <button class="ghost" id="viewScores">Scores</button>
         <a class="ghost" href="#statsSection">Stats</a>
@@ -109,6 +120,105 @@
           <select id="wordleDate" aria-label="Wordle result date"></select>
         </div>
         <div id="wordleStatsBoard"></div>
+      </div>
+    </section>
+    </div>
+
+    <section class="tab-panel browse-panel" id="tabBrowse" data-panel="browse" aria-label="Browse games" hidden>
+      <div class="panel-head">
+        <div>
+          <h2>Game Library</h2>
+          <p class="panel-sub" id="browseSub">Add daily games to your current selection</p>
+        </div>
+        <button type="button" class="ghost" id="browseCustomBtn">+ Custom</button>
+      </div>
+      <div class="browse-controls">
+        <input id="browseSearch" type="search" placeholder="Search games (e.g. Hardle, Wordle, Geo…)" autocomplete="off">
+        <div class="browse-cats" id="browseCategories"></div>
+      </div>
+      <div class="browse-grid" id="browseGrid"></div>
+    </section>
+
+    <section class="tab-panel groups-panel" id="tabGroups" data-panel="groups" aria-label="Groups" hidden>
+      <div class="account-card groups-auth-card" id="groupsSignedOut" hidden>
+        <h2>Friend Groups</h2>
+        <p class="panel-sub">Sign in to create or join a group and compare daily scores with your friends.</p>
+        <div class="groups-auth-actions">
+          <a class="primary" href="account.html">Sign in / Create account</a>
+        </div>
+      </div>
+
+      <div id="groupsSignedIn" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Groups</h2>
+            <p class="panel-sub">Compare today’s scores with friends</p>
+          </div>
+          <div class="groups-head-actions">
+            <button type="button" class="ghost" id="toggleCreateGroupBtn">+ Create</button>
+            <button type="button" class="ghost" id="toggleJoinGroupBtn">Join</button>
+          </div>
+        </div>
+
+        <form class="account-card group-inline-form" id="createGroupForm" hidden>
+          <div class="group-form-row">
+            <input id="createGroupName" placeholder="Group name (e.g. Morning Puzzles)" required maxlength="40" autocomplete="off">
+            <button type="submit" class="primary">Create</button>
+            <button type="button" class="ghost" id="cancelCreateGroup">Cancel</button>
+          </div>
+          <span class="note" id="createGroupNote"></span>
+        </form>
+
+        <form class="account-card group-inline-form" id="joinGroupForm" hidden>
+          <div class="group-form-row">
+            <input id="joinGroupCode" placeholder="Invite code (e.g. K7M2P9)" required maxlength="16" autocomplete="off">
+            <button type="submit" class="primary">Join</button>
+            <button type="button" class="ghost" id="cancelJoinGroup">Cancel</button>
+          </div>
+          <span class="note" id="joinGroupNote"></span>
+        </form>
+
+        <div class="group-tabs" id="groupTabs"></div>
+
+        <div class="account-card groups-empty-card" id="groupsEmpty" hidden>
+          <p class="panel-sub">You aren’t in any groups yet. Create one to get an invite code, or join a friend’s group.</p>
+        </div>
+
+        <div id="groupDetail" hidden>
+          <div class="account-card group-meta-card">
+            <div class="group-meta-top">
+              <div>
+                <h3 id="activeGroupName"></h3>
+                <p class="panel-sub" id="activeGroupMembers"></p>
+              </div>
+              <div class="group-meta-btns">
+                <button type="button" class="ghost invite-pill" id="copyInviteBtn" title="Copy invite code">
+                  <span class="invite-label">Code</span>
+                  <strong id="activeGroupCode"></strong>
+                </button>
+                <button type="button" class="remove" id="leaveGroupBtn">Leave</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="group-toolbar">
+            <div class="group-day-nav">
+              <button type="button" class="icon" id="groupPrevDay" aria-label="Previous day">‹</button>
+              <span class="group-day-label" id="groupDayLabel">Today</span>
+              <button type="button" class="icon" id="groupNextDay" aria-label="Next day">›</button>
+              <button type="button" class="ghost group-today-btn" id="groupTodayBtn" hidden>Today</button>
+            </div>
+            <div class="group-view-right">
+              <div class="group-view-pills">
+                <button type="button" class="filter-pill active" data-gview="game">By game</button>
+                <button type="button" class="filter-pill" data-gview="member">By friend</button>
+              </div>
+              <button type="button" class="ghost" id="refreshGroupBtn" title="Refresh scores">↻</button>
+            </div>
+          </div>
+
+          <div class="group-scores-body" id="groupScoresBody"></div>
+        </div>
       </div>
     </section>
 
@@ -224,6 +334,7 @@
     </li>
   </template>
 
+  <script src="catalog.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

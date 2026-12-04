@@ -23,6 +23,31 @@ pub struct SyncRow {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone)]
+pub struct GroupRow {
+    pub id: i64,
+    pub name: String,
+    pub invite_code: String,
+    pub created_by: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupMemberRow {
+    pub user_id: i64,
+    pub username: String,
+    pub joined_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupMemberStateRow {
+    pub user_id: i64,
+    pub username: String,
+    pub progress: String,
+    pub games_json: String,
+    pub scores_json: String,
+}
+
 pub fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -71,6 +96,22 @@ impl Database {
                 version INTEGER NOT NULL DEFAULT 1,
                 updated_at INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS groups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                invite_code TEXT NOT NULL UNIQUE,
+                created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS group_members (
+                group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                joined_at INTEGER NOT NULL,
+                PRIMARY KEY (group_id, user_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members(user_id);
             ",
         )?;
         Ok(Self {
@@ -223,5 +264,232 @@ impl Database {
                 })
             },
         )
+    }
+
+    pub fn create_group(
+        &self,
+        name: &str,
+        invite_code: &str,
+        creator_id: i64,
+    ) -> Result<Option<GroupRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let now = now_unix();
+        let res = conn.execute(
+            "INSERT INTO groups (name, invite_code, created_by, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![name, invite_code, creator_id, now],
+        );
+        match res {
+            Ok(_) => {
+                let id = conn.last_insert_rowid();
+                conn.execute(
+                    "INSERT INTO group_members (group_id, user_id, joined_at) VALUES (?1, ?2, ?3)",
+                    params![id, creator_id, now],
+                )?;
+                Ok(Some(GroupRow {
+                    id,
+                    name: name.to_string(),
+                    invite_code: invite_code.to_string(),
+                    created_by: creator_id,
+                    created_at: now,
+                }))
+            }
+            Err(rusqlite::Error::SqliteFailure(err, _))
+                if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn find_group_by_invite(&self, code: &str) -> Result<Option<GroupRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT id, name, invite_code, created_by, created_at FROM groups WHERE invite_code = ?1",
+            params![code],
+            |r| {
+                Ok(GroupRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    invite_code: r.get(2)?,
+                    created_by: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            },
+        )
+        .optional()
+    }
+
+    pub fn get_group_for_member(
+        &self,
+        group_id: i64,
+        user_id: i64,
+    ) -> Result<Option<GroupRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT g.id, g.name, g.invite_code, g.created_by, g.created_at
+             FROM groups g
+             JOIN group_members gm ON gm.group_id = g.id
+             WHERE g.id = ?1 AND gm.user_id = ?2",
+            params![group_id, user_id],
+            |r| {
+                Ok(GroupRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    invite_code: r.get(2)?,
+                    created_by: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            },
+        )
+        .optional()
+    }
+
+    pub fn list_user_groups(
+        &self,
+        user_id: i64,
+    ) -> Result<Vec<(GroupRow, Vec<GroupMemberRow>)>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT g.id, g.name, g.invite_code, g.created_by, g.created_at
+             FROM groups g
+             JOIN group_members gm ON gm.group_id = g.id
+             WHERE gm.user_id = ?1
+             ORDER BY g.created_at DESC",
+        )?;
+        let groups: Vec<GroupRow> = stmt
+            .query_map(params![user_id], |r| {
+                Ok(GroupRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    invite_code: r.get(2)?,
+                    created_by: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut member_stmt = conn.prepare(
+            "SELECT u.id, u.username, gm.joined_at
+             FROM group_members gm
+             JOIN users u ON u.id = gm.user_id
+             WHERE gm.group_id = ?1
+             ORDER BY gm.joined_at ASC",
+        )?;
+
+        let mut out = Vec::with_capacity(groups.len());
+        for g in groups {
+            let members = member_stmt
+                .query_map(params![g.id], |r| {
+                    Ok(GroupMemberRow {
+                        user_id: r.get(0)?,
+                        username: r.get(1)?,
+                        joined_at: r.get(2)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            out.push((g, members));
+        }
+        Ok(out)
+    }
+
+    pub fn join_group(&self, group_id: i64, user_id: i64) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let now = now_unix();
+        conn.execute(
+            "INSERT OR IGNORE INTO group_members (group_id, user_id, joined_at) VALUES (?1, ?2, ?3)",
+            params![group_id, user_id, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn leave_group(&self, group_id: i64, user_id: i64) -> Result<bool, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let removed = conn.execute(
+            "DELETE FROM group_members WHERE group_id = ?1 AND user_id = ?2",
+            params![group_id, user_id],
+        )?;
+        if removed == 0 {
+            return Ok(false);
+        }
+        let next_member: Option<i64> = conn
+            .query_row(
+                "SELECT user_id FROM group_members WHERE group_id = ?1 ORDER BY joined_at ASC LIMIT 1",
+                params![group_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match next_member {
+            None => {
+                conn.execute("DELETE FROM groups WHERE id = ?1", params![group_id])?;
+            }
+            Some(new_owner) => {
+                conn.execute(
+                    "UPDATE groups SET created_by = ?1 WHERE id = ?2 AND created_by = ?3",
+                    params![new_owner, group_id, user_id],
+                )?;
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn delete_group(&self, group_id: i64, owner_id: i64) -> Result<bool, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let deleted = conn.execute(
+            "DELETE FROM groups WHERE id = ?1 AND created_by = ?2",
+            params![group_id, owner_id],
+        )?;
+        Ok(deleted > 0)
+    }
+
+    pub fn list_group_members(&self, group_id: i64) -> Result<Vec<GroupMemberRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT u.id, u.username, gm.joined_at
+             FROM group_members gm
+             JOIN users u ON u.id = gm.user_id
+             WHERE gm.group_id = ?1
+             ORDER BY gm.joined_at ASC",
+        )?;
+        let rows = stmt
+            .query_map(params![group_id], |r| {
+                Ok(GroupMemberRow {
+                    user_id: r.get(0)?,
+                    username: r.get(1)?,
+                    joined_at: r.get(2)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn list_group_member_states(
+        &self,
+        group_id: i64,
+    ) -> Result<Vec<GroupMemberStateRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT u.id, u.username,
+                    COALESCE(us.progress, ''),
+                    COALESCE(us.games_json, ''),
+                    COALESCE(us.scores_json, '')
+             FROM group_members gm
+             JOIN users u ON u.id = gm.user_id
+             LEFT JOIN user_state us ON us.user_id = u.id
+             WHERE gm.group_id = ?1
+             ORDER BY gm.joined_at ASC",
+        )?;
+        let rows = stmt
+            .query_map(params![group_id], |r| {
+                Ok(GroupMemberStateRow {
+                    user_id: r.get(0)?,
+                    username: r.get(1)?,
+                    progress: r.get(2)?,
+                    games_json: r.get(3)?,
+                    scores_json: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 }

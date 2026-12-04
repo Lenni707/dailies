@@ -965,6 +965,27 @@ a.ghost[hidden] { display: none; }
 [data-result="g"] { --tile: #538d4e; }
 [data-result="y"] { --tile: #b59f3b; }
 [data-result="x"] { --tile: #787c7e; }
+[data-result="b"] { --tile: #4f8ef7; }
+[data-result="o"] { --tile: #e07a32; }
+[data-result="r"] { --tile: #d64545; }
+[data-result="p"] { --tile: #9b59b6; }
+.wordle-board.compact {
+  gap: 3px;
+  margin: 4px 0 2px;
+}
+.wordle-board.compact .wordle-tile {
+  border-radius: 3px;
+}
+.inline-link-btn {
+  font: inherit;
+  font-weight: 600;
+  color: var(--done);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
 .wordle-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1146,4 +1167,390 @@ a.ghost[hidden] { display: none; }
   border-radius: 4px;
   padding: 1px 4px;
   color: var(--text);
+}
+
+/* ---------- top tab navigation ---------- */
+.tab-nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.tab-btn {
+  font: 500 13px "Geist", system-ui, sans-serif;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active {
+  background: var(--text);
+  color: var(--bg);
+}
+.tab-panel[hidden] { display: none; }
+
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.panel-head h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.panel-sub {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* ---------- browse library ---------- */
+.browse-controls {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+#browseSearch {
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  outline: none;
+}
+#browseSearch:focus { border-color: var(--muted); }
+.browse-cats {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.browse-cats::-webkit-scrollbar { display: none; }
+
+.browse-grid {
+  display: grid;
+  gap: 8px;
+}
+.browse-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 13px 14px;
+  transition: border-color .15s;
+}
+.browse-card:hover {
+  border-color: color-mix(in srgb, var(--text) 22%, var(--line));
+}
+.browse-card.added {
+  border-color: color-mix(in srgb, var(--done) 40%, var(--line));
+}
+.browse-card-info {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.browse-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.browse-tag {
+  font: 500 10px "Geist Mono", monospace;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.browse-tag.smart {
+  color: var(--done);
+  border-color: color-mix(in srgb, var(--done) 35%, var(--line));
+  background: color-mix(in srgb, var(--done) 10%, var(--surface));
+}
+.browse-blurb {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.browse-host {
+  font: 400 11px "Geist Mono", monospace;
+  color: var(--muted);
+  text-decoration: none;
+  width: fit-content;
+}
+.browse-host:hover { text-decoration: underline; color: var(--text); }
+.browse-toggle-btn {
+  flex: none;
+  white-space: nowrap;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+.browse-toggle-btn.in-lib {
+  color: var(--done);
+  border-color: color-mix(in srgb, var(--done) 45%, var(--line));
+}
+
+/* ---------- groups & friend leaderboards ---------- */
+.groups-auth-card {
+  text-align: center;
+  padding: 28px 20px;
+}
+.groups-auth-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+.groups-auth-actions a.primary {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.groups-head-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.group-inline-form {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+}
+.group-form-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.group-form-row input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  outline: none;
+}
+.group-form-row input:focus { border-color: var(--muted); }
+.group-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin-bottom: 12px;
+  scrollbar-width: none;
+}
+.group-tabs::-webkit-scrollbar { display: none; }
+.groups-empty-card {
+  text-align: center;
+  padding: 24px 18px;
+}
+
+.group-meta-card {
+  margin-bottom: 12px;
+  padding: 14px 16px;
+}
+.group-meta-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.group-meta-top h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.group-meta-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.invite-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: "Geist Mono", monospace;
+  font-size: 12px;
+}
+.invite-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.group-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.group-day-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.group-day-label {
+  font: 500 13px "Geist Mono", monospace;
+  min-width: 78px;
+  text-align: center;
+}
+.group-today-btn {
+  font-size: 11px;
+  padding: 3px 8px;
+}
+.group-view-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.group-view-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.group-scores-body {
+  display: grid;
+  gap: 10px;
+}
+.group-game-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 13px 14px;
+  display: grid;
+  gap: 10px;
+}
+.group-game-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.group-game-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+.group-game-sub {
+  font: 500 11px "Geist Mono", monospace;
+  color: var(--muted);
+}
+.group-score-rows {
+  display: grid;
+  gap: 6px;
+}
+.group-score-entry {
+  display: grid;
+  gap: 4px;
+}
+.group-score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.group-score-row.is-me {
+  border-color: color-mix(in srgb, var(--done) 45%, var(--line));
+}
+.group-score-row.not-played {
+  opacity: 0.6;
+}
+.group-user {
+  font-size: 13px;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.group-score-badge {
+  font: 600 12px "Geist Mono", monospace;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+.group-score-badge.has-score {
+  background: color-mix(in srgb, var(--done) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--done) 45%, var(--line));
+}
+.group-score-badge.has-board {
+  cursor: pointer;
+}
+.group-score-badge.played {
+  color: var(--done);
+  font-weight: 500;
+}
+.group-score-badge.pending {
+  color: var(--muted);
+  border-style: dashed;
+}
+.group-board-preview {
+  padding: 6px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: fit-content;
+}
+.group-board-preview[hidden] { display: none; }
+
+.group-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.group-member-chip {
+  font: 500 12px "Geist Mono", monospace;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+}
+.group-member-chip.played {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--done) 35%, var(--line));
+}
+.group-member-chip.has-score {
+  color: var(--text);
+  background: color-mix(in srgb, var(--done) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--done) 45%, var(--line));
 }

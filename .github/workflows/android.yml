@@ -5,8 +5,11 @@ on:
     paths:
       - "android/**"
       - "index.html"
+      - "account.html"
       - "style.css"
+      - "catalog.js"
       - "app.js"
+      - "account.js"
       - "icons/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
