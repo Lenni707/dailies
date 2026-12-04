@@ -304,7 +304,7 @@ private fun Week(days: Map<Long, Int>, games: List<Game>, cell: Dp) {
             val day = monday + i
             val date = LocalDate.ofEpochDay(day)
             Column(GlanceModifier.padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val shade = if (day > today) Heat[0] else Heat[Store.level(Store.count(days, games, day), games.size)]
+                val shade = if (day > today) Heat[0] else Heat[Store.level(Store.count(days, games, day), Store.gamesOnDay(days, games, day).size)]
                 Box(GlanceModifier.size(cell).cornerRadius(cell / 4).background(shade)) {}
                 Spacer(GlanceModifier.height(4.dp))
                 Text(

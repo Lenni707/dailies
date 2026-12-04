@@ -230,7 +230,31 @@ function streak(bit) {
   return n;
 }
 
-const countOn = (d) => GAMES.filter((g) => has(g.bit, d)).length;
+const gamesOnDay = (d) => GAMES.filter((g) => !g.addedDay || d >= g.addedDay || has(g.bit, d));
+const countOn = (d) => gamesOnDay(d).filter((g) => has(g.bit, d)).length;
+
+function backfillAddedDays() {
+  let changed = false;
+  for (const g of GAMES) {
+    if (g.addedDay || g.bit < DEFAULT_GAMES.length) continue;
+    let earliest = null;
+    for (const [d, mask] of days.entries()) {
+      if (mask & (1 << g.bit)) {
+        if (earliest === null || d < earliest) earliest = d;
+      }
+    }
+    for (const dStr of Object.keys(scores)) {
+      const d = Number(dStr);
+      if (Number.isFinite(d) && scores[dStr]?.[g.bit]) {
+        if (earliest === null || d < earliest) earliest = d;
+      }
+    }
+    g.addedDay = earliest ?? today();
+    changed = true;
+  }
+  if (changed) saveGames();
+}
+backfillAddedDays();
 
 /* ---------- today list ---------- */
 const $ = (id) => document.getElementById(id);
@@ -409,11 +433,12 @@ function scoreLevelForGame(bit, d) {
 const WEEKS = 53;
 const weekStart = 1; // Monday
 let selected = today();
+let showAllChipsForDay = null;
 let activeCalGame = "all";
 
 const fmtDay = (n, opts = { weekday: "short", month: "short", day: "numeric" }) =>
   fromDayNum(n).toLocaleDateString(undefined, opts);
-const level = (c) => (c === 0 ? 0 : Math.max(1, Math.round((c / Math.max(1, GAMES.length)) * 5)));
+const level = (c, total = GAMES.length) => (c === 0 ? 0 : Math.max(1, Math.round((c / Math.max(1, total)) * 5)));
 
 function renderCal() {
   const t = today();
@@ -476,12 +501,13 @@ function renderCal() {
       if (n > t) { cell.classList.add("future"); cell.tabIndex = -1; grid.appendChild(cell); continue; }
 
       if (!isSpecific) {
-        const c = countOn(n);
+        const dayGames = gamesOnDay(n);
+        const c = dayGames.filter((g) => has(g.bit, n)).length;
         total += c;
-        if (c && c === GAMES.length) full++;
+        if (c && dayGames.length && c === dayGames.length) full++;
         cell.dataset.day = n;
-        cell.dataset.l = level(c);
-        cell.setAttribute("aria-label", `${fmtDay(n)}: ${c} of ${GAMES.length}`);
+        cell.dataset.l = level(c, dayGames.length);
+        cell.setAttribute("aria-label", `${fmtDay(n)}: ${c} of ${dayGames.length}`);
       } else {
         const on = has(selBit, n);
         if (on) total++;
@@ -517,7 +543,9 @@ function renderCal() {
   $("dayLabel").textContent = selected === t ? "Today" : fmtDay(selected);
   const chips = $("chips");
   chips.innerHTML = "";
-  for (const g of GAMES) {
+  const dayGames = gamesOnDay(selected);
+  const visibleGames = showAllChipsForDay === selected ? GAMES : dayGames;
+  for (const g of visibleGames) {
     const on = has(g.bit, selected);
     const sc = getScore(g.bit, selected);
 
@@ -543,19 +571,29 @@ function renderCal() {
 
     chips.appendChild(grp);
   }
+  if (visibleGames.length < GAMES.length) {
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "cal-pill";
+    moreBtn.textContent = `+ ${GAMES.length - visibleGames.length} added later`;
+    moreBtn.title = "Show games added after this date";
+    moreBtn.onclick = () => { showAllChipsForDay = selected; renderCal(); };
+    chips.appendChild(moreBtn);
+  }
 }
 
 /* tooltip */
 const tip = $("tip");
 function showTip(cell) {
   const n = +cell.dataset.day;
-  const c = countOn(n);
+  const dayGames = gamesOnDay(n);
+  const c = dayGames.filter((g) => has(g.bit, n)).length;
   tip.innerHTML = "";
   const head = document.createElement("div");
   head.className = "tip-head";
-  head.textContent = `${fmtDay(n, { weekday: "long", month: "short", day: "numeric" })} · ${c}/${GAMES.length}`;
+  head.textContent = `${fmtDay(n, { weekday: "long", month: "short", day: "numeric" })} · ${c}/${dayGames.length}`;
   tip.appendChild(head);
-  for (const g of GAMES) {
+  for (const g of dayGames) {
     const on = has(g.bit, n);
     const sc = getScore(g.bit, n);
     const row = document.createElement("div");
@@ -684,7 +722,7 @@ $("addForm").addEventListener("submit", (e) => {
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;
   try { new URL(url); } catch { $("formNote").textContent = "That link doesn't look right."; return; }
   if (!name || cfg.next >= MAX_BITS) return;
-  GAMES.push({ bit: cfg.next++, name, url, blurb: f.blurb.value.trim() });
+  GAMES.push({ bit: cfg.next++, name, url, blurb: f.blurb.value.trim(), addedDay: today() });
   f.reset();
   gamesChanged();
   f.name.focus();
@@ -1725,7 +1763,8 @@ function renderShareCardCanvas() {
   let singleGame = null;
   let board = null;
   if (shareMode === "all") {
-    const rows = Math.max(1, GAMES.length);
+    const shareGames = gamesOnDay(shareDay);
+    const rows = Math.max(1, shareGames.length);
     H = 128 + rows * 44 + 42;
   } else {
     singleGame = GAMES.find((g) => String(g.bit) === shareMode) || GAMES[0];
@@ -1755,8 +1794,9 @@ function renderShareCardCanvas() {
   ctx.stroke();
 
   if (shareMode === "all") {
-    const playedCnt = countOn(shareDay);
-    const totalCnt = GAMES.length;
+    const shareGames = gamesOnDay(shareDay);
+    const playedCnt = shareGames.filter((g) => has(g.bit, shareDay)).length;
+    const totalCnt = shareGames.length;
 
     // Header
     ctx.fillStyle = text;
@@ -1793,7 +1833,7 @@ function renderShareCardCanvas() {
 
     // Game rows
     let y = 108;
-    GAMES.forEach((g) => {
+    shareGames.forEach((g) => {
       const isPlayed = has(g.bit, shareDay);
       const sc = getScore(g.bit, shareDay);
       const st = streak(g.bit);
@@ -1910,8 +1950,10 @@ function renderShareCardCanvas() {
 function buildShareText() {
   const dateStr = fmtDay(shareDay, { month: "short", day: "numeric" });
   if (shareMode === "all") {
-    const lines = [`Dailies · ${dateStr} (${countOn(shareDay)}/${GAMES.length})`];
-    GAMES.forEach((g) => {
+    const shareGames = gamesOnDay(shareDay);
+    const playedCnt = shareGames.filter((g) => has(g.bit, shareDay)).length;
+    const lines = [`Dailies · ${dateStr} (${playedCnt}/${shareGames.length})`];
+    shareGames.forEach((g) => {
       const isPlayed = has(g.bit, shareDay);
       const sc = getScore(g.bit, shareDay);
       const mark = isPlayed ? "✅" : "⬜";
@@ -2260,6 +2302,7 @@ function applyRemoteState(data) {
   } finally {
     suppressSyncPush = false;
   }
+  backfillAddedDays();
   if (changed) render();
 }
 
@@ -2471,6 +2514,7 @@ function addCatalogGame(item) {
     name: item.name,
     url: item.url,
     blurb: item.blurb || "",
+    addedDay: today(),
   });
   gamesChanged();
   renderBrowse();

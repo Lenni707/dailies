@@ -3,7 +3,7 @@ package app.dailies
 import android.content.Context
 import org.json.JSONObject
 
-data class Game(val bit: Int, val name: String, val url: String)
+data class Game(val bit: Int, val name: String, val url: String, val addedDay: Long? = null)
 
 // Keep in sync with DEFAULT_GAMES in /app.js. `bit` is the game's permanent slot in saved progress.
 val DEFAULT_GAMES = listOf(
@@ -31,7 +31,8 @@ object Games {
             val arr = JSONObject(s).getJSONArray("games")
             (0 until arr.length()).map {
                 val g = arr.getJSONObject(it)
-                Game(g.getInt("bit"), g.getString("name"), g.getString("url"))
+                val added = g.optLong("addedDay", -1L).takeIf { d -> d > 0L }
+                Game(g.getInt("bit"), g.getString("name"), g.getString("url"), added)
             }
         } catch (_: Exception) {
             DEFAULT_GAMES

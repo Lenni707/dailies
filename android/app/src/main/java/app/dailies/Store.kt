@@ -118,7 +118,11 @@ object Store {
     fun has(days: Map<Long, Int>, bit: Int, day: Long = today()) =
         ((days[day] ?: 0) and (1 shl bit)) != 0
 
-    fun count(days: Map<Long, Int>, games: List<Game>, day: Long = today()) = games.count { has(days, it.bit, day) }
+    fun gamesOnDay(days: Map<Long, Int>, games: List<Game>, day: Long = today()): List<Game> =
+        games.filter { g -> g.addedDay == null || day >= g.addedDay || has(days, g.bit, day) }
+
+    fun count(days: Map<Long, Int>, games: List<Game>, day: Long = today()) =
+        gamesOnDay(days, games, day).count { has(days, it.bit, day) }
 
     /** 0 = nothing, 5 = everything; same steps as the website's history grid. */
     fun level(count: Int, total: Int): Int =
@@ -132,8 +136,10 @@ object Store {
         return n
     }
 
-    private fun full(days: Map<Long, Int>, games: List<Game>, day: Long) =
-        games.isNotEmpty() && games.all { has(days, it.bit, day) }
+    private fun full(days: Map<Long, Int>, games: List<Game>, day: Long): Boolean {
+        val dayGames = gamesOnDay(days, games, day)
+        return dayGames.isNotEmpty() && dayGames.all { has(days, it.bit, day) }
+    }
 
     /** Days in a row where every game was played (today counts once it's complete). */
     fun fullStreak(days: Map<Long, Int>, games: List<Game>): Int {
