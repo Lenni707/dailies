@@ -1019,6 +1019,51 @@ a.ghost[hidden] { display: none; }
 .wordle-board.compact .wordle-tile {
   border-radius: 3px;
 }
+.emoji-combo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.emoji-combo-strip.compact {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.emoji-combo-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 18px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1.5px solid var(--tile, var(--line));
+}
+.emoji-combo-strip.compact .emoji-combo-chip {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.kpi-card.krillion-highlight {
+  grid-column: 1 / -1;
+  border-color: color-mix(in srgb, #9b59b6 45%, var(--line));
+  background: color-mix(in srgb, #9b59b6 8%, var(--surface));
+}
+.tier-row .tier-label {
+  width: 118px;
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tier-bar {
+  background: var(--tile, var(--done));
+  color: #fff;
+}
 .inline-link-btn {
   font: inherit;
   font-weight: 600;

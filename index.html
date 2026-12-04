@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <main>
@@ -113,6 +113,13 @@
           <span class="chart-title">Guess distribution</span>
         </div>
         <div class="dist-chart" id="distChart"></div>
+      </div>
+      <div class="chart-card" id="tierCard" hidden>
+        <div class="chart-card-head">
+          <span class="chart-title" id="tierTitle">Score combination breakdown</span>
+          <span class="stats-hint" id="tierSub"></span>
+        </div>
+        <div class="dist-chart" id="tierChart"></div>
       </div>
       <div class="chart-card" id="wordleCard" hidden>
         <div class="chart-card-head">
@@ -355,7 +362,7 @@
     </li>
   </template>
 
-  <script src="catalog.js?v=5"></script>
-  <script src="app.js?v=6"></script>
+  <script src="catalog.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

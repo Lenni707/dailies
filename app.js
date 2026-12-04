@@ -867,6 +867,33 @@ function renderStatsSection() {
   }
 
   const kpiGrid = $("kpiGrid");
+  const isKrillionGame = st.game.name.toLowerCase().includes("krillion");
+  const isFarflungGame = st.game.name.toLowerCase().includes("farflung");
+
+  // Aggregate decoded emoji combinations for Krillion & Farflung
+  let comboDays = 0;
+  let totalPrompts = 0;
+  let totalKrillions = 0;
+  let bestDayKrillions = 0;
+  const tierTotals = {};
+  if (isKrillionGame || isFarflungGame) {
+    for (const dayStr of Object.keys(wordleBoards)) {
+      const b = wordleBoards[dayStr]?.[st.game.bit];
+      if (!b || !isEmojiSequenceBoard(b)) continue;
+      const dec = decodeRoundEmojis(b, st.game.name);
+      if (!dec) continue;
+      comboDays++;
+      totalPrompts += dec.items.length;
+      for (const [k, v] of Object.entries(dec.counts)) {
+        tierTotals[k] = (tierTotals[k] || 0) + v;
+      }
+      if (isKrillionGame) {
+        totalKrillions += dec.krillionHits;
+        if (dec.krillionHits > bestDayKrillions) bestDayKrillions = dec.krillionHits;
+      }
+    }
+  }
+
   if (kpiGrid) {
     const bestDateStr = st.bestScoreDay != null
       ? (st.bestScoreDay === today()
@@ -875,6 +902,13 @@ function renderStatsSection() {
           ? { month: "short", day: "numeric" }
           : { month: "short", day: "numeric", year: "numeric" }))
       : "Personal record";
+    const krillionCard = isKrillionGame ? `
+      <div class="kpi-card krillion-highlight">
+        <span class="kpi-label">🌟 1 in a Krillion</span>
+        <span class="kpi-val">${totalKrillions}</span>
+        <span class="kpi-sub">${comboDays ? `Best: ${bestDayKrillions} in a dive · ${Math.round((totalKrillions / Math.max(1, totalPrompts)) * 100)}%` : "Smart paste results to track"}</span>
+      </div>
+    ` : "";
     kpiGrid.innerHTML = `
       <div class="kpi-card">
         <span class="kpi-label">Days Played</span>
@@ -896,11 +930,43 @@ function renderStatsSection() {
         <span class="kpi-val">${st.currentStreak}d</span>
         <span class="kpi-sub">Best: ${st.bestStreak}d</span>
       </div>
+      ${krillionCard}
     `;
   }
 
   renderScoreChart(st);
   renderWordleStats(st.game.bit);
+
+  // Render Krillion / Farflung tier breakdown card
+  const tierCard = $("tierCard");
+  const tierChart = $("tierChart");
+  if (tierCard && tierChart) {
+    if ((isKrillionGame || isFarflungGame) && comboDays > 0) {
+      tierCard.hidden = false;
+      const tiers = isKrillionGame ? KRILLION_TIERS : FARFLUNG_TIERS;
+      $("tierTitle").textContent = isKrillionGame ? "Krillion rarity breakdown" : "Farflung rarity breakdown";
+      $("tierSub").textContent = `${comboDays} ${comboDays === 1 ? "day" : "days"} · ${totalPrompts} rounds`;
+      tierChart.innerHTML = "";
+      const maxTier = Math.max(1, ...tiers.map((t) => tierTotals[t.key] || 0));
+      tiers.forEach((t) => {
+        const count = tierTotals[t.key] || 0;
+        const pct = count ? Math.max(12, Math.round((count / maxTier) * 100)) : 0;
+        const row = document.createElement("div");
+        row.className = "dist-row tier-row";
+        row.innerHTML = `
+          <span class="tier-label">${t.short}</span>
+          <div class="dist-bar-track">
+            <div class="dist-bar tier-bar" data-result="${t.color}" style="width: ${count ? pct : 6}%; opacity: ${count ? 1 : 0.35};">
+              ${count}
+            </div>
+          </div>
+        `;
+        tierChart.appendChild(row);
+      });
+    } else {
+      tierCard.hidden = true;
+    }
+  }
 
   const distCard = $("distCard");
   const distChart = $("distChart");
@@ -1156,6 +1222,98 @@ function extractEmojiBoard(text) {
   return rows.length >= 1 && rows.length <= 16 ? rows : null;
 }
 
+/* ---------- Krillion & Farflung emoji combination decoder ---------- */
+const ROUND_EMOJI_SET = new Set([
+  "🟩","🟨","🟧","🟥","🟦","🟪","⬛","⬜","🟫","🔲","🔳",
+  "🟢","🟡","🟠","🔴","🔵","🟣","⚫","⚪",
+  "🌟","⭐","💎","✨","👑","🏮","🦑","🐙","🐋","🐳","🦈","🐟","🐠","🐡","🦐","🦀","🫧","🌊","🤡",
+  "📍","🌍","🌎","🌏","🗺","🧭","🔥","✅","❌","💥","⚡","🎯","🏆"
+]);
+
+function isEmojiSequenceBoard(rows) {
+  return Array.isArray(rows) && rows.length === 1 && typeof rows[0] === "string" && rows[0].startsWith("emoji:");
+}
+
+function extractRoundEmojis(text) {
+  const withoutLinks = text.replace(/(?:https?:\/\/|www\.)\S+/gi, "");
+  const lines = withoutLinks.split(/\r?\n/);
+  let best = null;
+  for (const line of lines) {
+    const cleaned = line.replace(/[\uFE0E\uFE0F\u200B-\u200D]/g, "");
+    const chars = Array.from(cleaned.replace(/\s+/g, ""));
+    if (!chars.length) continue;
+    const emojis = chars.filter((c) => ROUND_EMOJI_SET.has(c));
+    // Prefer a dedicated emoji-only row of 3–10 symbols
+    if (emojis.length >= 3 && emojis.length <= 10 && emojis.length === chars.length) {
+      return [`emoji:${emojis.join(",")}`];
+    }
+    if (emojis.length >= 4 && emojis.length <= 10 && (!best || emojis.length > best.length)) {
+      best = emojis;
+    }
+  }
+  return best ? [`emoji:${best.join(",")}`] : null;
+}
+
+const KRILLION_TIERS = [
+  { key: "krillion", label: "1 in a Krillion", color: "p", short: "🌟 1 in a Krillion" },
+  { key: "deep",     label: "Deep / Rare",     color: "b", short: "Deep / Rare" },
+  { key: "uncommon", label: "Uncommon",        color: "y", short: "Uncommon" },
+  { key: "clever",   label: "Too Clever",      color: "o", short: "🤡 Too Clever" },
+  { key: "common",   label: "Common",          color: "x", short: "Common" },
+  { key: "miss",     label: "Missed",          color: "r", short: "Missed" },
+];
+
+const FARFLUNG_TIERS = [
+  { key: "gem",      label: "Farflung Gem",    color: "p", short: "🌟 Farflung Gem" },
+  { key: "elusive",  label: "Elusive",         color: "b", short: "Elusive" },
+  { key: "rare",     label: "Rare",            color: "g", short: "Rare" },
+  { key: "uncommon", label: "Uncommon",        color: "y", short: "Uncommon" },
+  { key: "common",   label: "Common",          color: "o", short: "Common" },
+  { key: "miss",     label: "Missed",          color: "x", short: "Missed" },
+];
+
+function decodeRoundEmojis(rows, gameName = "") {
+  if (!isEmojiSequenceBoard(rows)) return null;
+  const emojis = rows[0].slice(6).split(",").filter(Boolean);
+  if (!emojis.length) return null;
+  const lname = (gameName || "").toLowerCase();
+  const isKrillion = lname.includes("krillion");
+  const isFarflung = lname.includes("farflung");
+  const hasTopPurpleOrStar = emojis.some((e) => ["🌟","💎","✨","⭐","👑","🟪","🟣"].includes(e));
+
+  const items = emojis.map((emoji) => {
+    if (isKrillion) {
+      if (["🌟","💎","✨","⭐","👑","🟪","🟣"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[0] };
+      if (!hasTopPurpleOrStar && ["🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[0] };
+      if (["🏮","🦑","🐙","🐋","🐳","🦈","🟦","🔵","🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[1] };
+      if (["🐟","🐠","🐡","🦐","🦀","🟨","🟡"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[2] };
+      if (["🤡","🟧","🟠"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[3] };
+      if (["🫧","🌊","⬜","⚪"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[4] };
+      return { emoji, tier: KRILLION_TIERS[5] };
+    }
+    if (isFarflung) {
+      if (["🌟","💎","✨","⭐","🟪","🟣"].includes(emoji)) return { emoji, tier: FARFLUNG_TIERS[0] };
+      if (!hasTopPurpleOrStar && ["🟩","🟢"].includes(emoji)) return { emoji, tier: FARFLUNG_TIERS[0] };
+      if (["🟦","🔵"].includes(emoji)) return { emoji, tier: FARFLUNG_TIERS[1] };
+      if (["🟩","🟢","📍","🌍","🌎","🌏"].includes(emoji)) return { emoji, tier: FARFLUNG_TIERS[2] };
+      if (["🟨","🟡"].includes(emoji)) return { emoji, tier: FARFLUNG_TIERS[3] };
+      if (["🟧","🟠","🟥","🔴","⬜","⚪"].includes(emoji)) return { emoji, tier: FARFLUNG_TIERS[4] };
+      return { emoji, tier: FARFLUNG_TIERS[5] };
+    }
+    return { emoji, tier: { key: "other", label: "Round", color: "g", short: "Round" } };
+  });
+
+  const counts = {};
+  for (const it of items) counts[it.tier.key] = (counts[it.tier.key] || 0) + 1;
+  return {
+    emojis,
+    items,
+    counts,
+    tiers: isKrillion ? KRILLION_TIERS : isFarflung ? FARFLUNG_TIERS : [],
+    krillionHits: isKrillion ? (counts.krillion || 0) : 0,
+  };
+}
+
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1205,7 +1363,8 @@ function parseSharedResult(game, input) {
 
   const withoutLinks = text.replace(/(?:https?:\/\/|www\.)\S+/gi, "");
   const lines = withoutLinks.split(/\r?\n/);
-  const board = extractEmojiBoard(text);
+  const isKrillionOrFarflung = name === "krillion" || name === "farflung";
+  const board = (isKrillionOrFarflung && extractRoundEmojis(text)) || extractEmojiBoard(text);
 
   // 0. GeoGrid (3x3 country grid with rarity score, e.g. "GeoGrid #840\nScore: 42.5\n🟩🟩🟩...")
   if (/geogrid/i.test(name) || /\bgeogrid\b/i.test(text) || /geogridgame\.com/i.test(text)) {
@@ -1361,8 +1520,37 @@ const wordleTileNames = {
   p: "Purple",
 };
 
-function renderWordleBoard(container, rows, compact = false) {
+function renderWordleBoard(container, rows, compact = false, gameName = "") {
   container.replaceChildren();
+  if (isEmojiSequenceBoard(rows)) {
+    const decoded = decodeRoundEmojis(rows, gameName);
+    if (!decoded) return;
+    const strip = document.createElement("div");
+    strip.className = "emoji-combo-strip" + (compact ? " compact" : "");
+    decoded.items.forEach((it, idx) => {
+      const chip = document.createElement("span");
+      chip.className = "emoji-combo-chip";
+      chip.dataset.result = it.tier.color;
+      chip.title = `#${idx + 1}: ${it.tier.label}`;
+      chip.textContent = it.emoji;
+      strip.appendChild(chip);
+    });
+    container.appendChild(strip);
+    if (!compact && decoded.tiers.length) {
+      const summary = document.createElement("div");
+      summary.className = "wordle-legend";
+      for (const t of decoded.tiers) {
+        const cnt = decoded.counts[t.key] || 0;
+        if (!cnt) continue;
+        const item = document.createElement("span");
+        item.dataset.result = t.color;
+        item.textContent = `${cnt}× ${t.label}`;
+        summary.append(item);
+      }
+      container.appendChild(summary);
+    }
+    return;
+  }
   if (!Array.isArray(rows) || !rows.length || rows.some((row) => !/^[gyxborp]{3,10}$/.test(row))) return;
   const cols = rows[0].length;
   const board = document.createElement("div");
@@ -1415,7 +1603,13 @@ function renderWordleStats(bit) {
   const select = $("wordleDate");
   const titleEl = card.querySelector(".chart-title");
   const game = GAMES.find((g) => g.bit === bit);
-  if (titleEl) titleEl.textContent = `${game ? game.name : "Wordle"} boards`;
+  const gName = game ? game.name : "Wordle";
+  if (titleEl) {
+    const ln = gName.toLowerCase();
+    titleEl.textContent = ln.includes("krillion") ? "Krillion dive combinations"
+      : ln.includes("farflung") ? "Farflung expedition combinations"
+      : `${gName} boards`;
+  }
   const previous = select.value;
   const dates = Object.keys(wordleBoards).filter((day) => wordleBoards[day]?.[bit])
     .map(Number).sort((a, b) => b - a);
@@ -1425,7 +1619,7 @@ function renderWordleStats(bit) {
     `${fmtDay(day, { year: "numeric", month: "short", day: "numeric" })} · ${getScore(bit, day)}`, day
   )));
   if (dates.includes(Number(previous))) select.value = previous;
-  select.onchange = () => renderWordleBoard($("wordleStatsBoard"), wordleBoards[select.value]?.[bit]);
+  select.onchange = () => renderWordleBoard($("wordleStatsBoard"), wordleBoards[select.value]?.[bit], false, gName);
   select.onchange();
 }
 
@@ -1446,7 +1640,7 @@ function openScoreModal(game, day) {
   $("pastePanel").hidden = true;
   $("pasteStatus").textContent = "";
   importedScore = null;
-  renderWordleBoard($("scoreWordleBoard"), wordleBoards[day]?.[game.bit]);
+  renderWordleBoard($("scoreWordleBoard"), wordleBoards[day]?.[game.bit], false, game.name);
   $("clearScore").hidden = !currentVal;
 
   const quick = $("scoreQuick");
@@ -1492,7 +1686,7 @@ function previewScoreImport(text) {
   if (!importedScore) {
     if (previous?.score === field.value) field.value = getScore(currentScoreGame.bit, currentScoreDay);
     status.textContent = text.trim() ? "No score found for this game. Paste a full result or enter the score above." : "";
-    renderWordleBoard($("scoreWordleBoard"), wordleBoards[currentScoreDay]?.[currentScoreGame.bit]);
+    renderWordleBoard($("scoreWordleBoard"), wordleBoards[currentScoreDay]?.[currentScoreGame.bit], false, currentScoreGame.name);
     return;
   }
   if (importedScore.wrongGame) {
@@ -1510,12 +1704,14 @@ function previewScoreImport(text) {
       showToastMessage(`Saved ${detectedResult.score} to ${target.name}`);
     };
     status.append(switchBtn);
-    renderWordleBoard($("scoreWordleBoard"), detectedResult.board);
+    renderWordleBoard($("scoreWordleBoard"), detectedResult.board, false, target.name);
     return;
   }
   field.value = importedScore.score;
-  status.textContent = `Found ${importedScore.score}${importedScore.board ? " + board" : ""}. Select Save to record it for ${fmtDay(currentScoreDay)}.`;
-  renderWordleBoard($("scoreWordleBoard"), importedScore.board);
+  const decoded = isEmojiSequenceBoard(importedScore.board) ? decodeRoundEmojis(importedScore.board, currentScoreGame.name) : null;
+  const krillionTag = decoded && decoded.krillionHits ? ` · ${decoded.krillionHits}× 🌟 1 in a Krillion` : "";
+  status.textContent = `Found ${importedScore.score}${krillionTag}${!krillionTag && importedScore.board ? " + combo" : ""}. Select Save to record it for ${fmtDay(currentScoreDay)}.`;
+  renderWordleBoard($("scoreWordleBoard"), importedScore.board, false, currentScoreGame.name);
 }
 
 function showToastMessage(msg) {
@@ -2889,7 +3085,7 @@ function renderGroupByGame(body, members) {
           const boardBox = document.createElement("div");
           boardBox.className = "group-board-preview";
           boardBox.hidden = true;
-          renderWordleBoard(boardBox, entry.board, true);
+          renderWordleBoard(boardBox, entry.board, true, gameGroup.name);
           pill.onclick = () => { boardBox.hidden = !boardBox.hidden; };
           rowWrap.append(row, boardBox);
         }
