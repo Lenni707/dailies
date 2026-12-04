@@ -1658,6 +1658,406 @@ $("viewScores").addEventListener("click", openScoresLog);
 $("closeScoresLog").addEventListener("click", () => scoresLogModal.close());
 scoresLogModal.addEventListener("click", (e) => { if (e.target === scoresLogModal) scoresLogModal.close(); });
 
+/* ---------- share card modal ---------- */
+const shareModal = $("shareModal");
+let shareMode = "all"; // "all" or String(game.bit)
+let shareDay = today();
+let shareFeedbackTimer = null;
+
+const SHARE_TILE_COLORS = {
+  g: "#538d4e",
+  y: "#b59f3b",
+  x: "#5a5d61",
+  b: "#4f8ef7",
+  o: "#e07a32",
+  r: "#d64545",
+  p: "#9b59b6",
+};
+const SHARE_TILE_EMOJIS = {
+  g: "🟩",
+  y: "🟨",
+  x: "⬛",
+  b: "🟦",
+  o: "🟧",
+  r: "🟥",
+  p: "🟪",
+};
+
+function showShareFeedback(msg) {
+  const el = $("shareFeedback");
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(shareFeedbackTimer);
+  shareFeedbackTimer = setTimeout(() => { el.hidden = true; }, 2800);
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function renderShareCardCanvas() {
+  const canvas = $("shareCanvas");
+  if (!canvas) return;
+  const dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const bg = dark ? "#121215" : "#f6f5f2";
+  const surface = dark ? "#1b1b1f" : "#ffffff";
+  const line = dark ? "#2c2c32" : "#e5e2dc";
+  const text = dark ? "#eceae4" : "#16161a";
+  const muted = dark ? "#85858d" : "#787880";
+  const done = dark ? "#4cc38a" : "#2f9e62";
+  const doneSoft = dark ? "rgba(76, 195, 138, 0.16)" : "rgba(47, 158, 98, 0.12)";
+
+  const dpr = 2;
+  const W = 440;
+  const pad = 28;
+  const dateStr = fmtDay(shareDay, { weekday: "short", month: "short", day: "numeric" });
+
+  let H = 260;
+  let singleGame = null;
+  let board = null;
+  if (shareMode === "all") {
+    const rows = Math.max(1, GAMES.length);
+    H = 128 + rows * 44 + 42;
+  } else {
+    singleGame = GAMES.find((g) => String(g.bit) === shareMode) || GAMES[0];
+    board = singleGame ? wordleBoards[shareDay]?.[singleGame.bit] : null;
+    const boardH = Array.isArray(board) && board.length ? board.length * 32 + 24 : 0;
+    H = 200 + boardH;
+  }
+
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = `${W}px`;
+  canvas.style.height = `${H}px`;
+
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+
+  // Background
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Outer card frame
+  drawRoundedRect(ctx, 12, 12, W - 24, H - 24, 16);
+  ctx.fillStyle = surface;
+  ctx.fill();
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  if (shareMode === "all") {
+    const playedCnt = countOn(shareDay);
+    const totalCnt = GAMES.length;
+
+    // Header
+    ctx.fillStyle = text;
+    ctx.font = '600 22px "Geist", system-ui, -apple-system, sans-serif';
+    ctx.fillText("Dailies", pad, 50);
+
+    ctx.fillStyle = muted;
+    ctx.font = '400 13px "Geist", system-ui, -apple-system, sans-serif';
+    ctx.fillText(dateStr, pad, 70);
+
+    // Count pill on top right
+    const countText = `${playedCnt}/${totalCnt}`;
+    ctx.font = '600 13px "Geist Mono", monospace';
+    const cw = ctx.measureText(countText).width + 20;
+    drawRoundedRect(ctx, W - pad - cw, 34, cw, 28, 8);
+    ctx.fillStyle = playedCnt === totalCnt && totalCnt > 0 ? doneSoft : bg;
+    ctx.fill();
+    ctx.strokeStyle = playedCnt === totalCnt && totalCnt > 0 ? done : line;
+    ctx.stroke();
+    ctx.fillStyle = playedCnt === totalCnt && totalCnt > 0 ? done : text;
+    ctx.fillText(countText, W - pad - cw + 10, 52);
+
+    // Progress bar
+    const barY = 86;
+    const barW = W - pad * 2;
+    drawRoundedRect(ctx, pad, barY, barW, 4, 2);
+    ctx.fillStyle = line;
+    ctx.fill();
+    if (totalCnt > 0 && playedCnt > 0) {
+      drawRoundedRect(ctx, pad, barY, Math.max(6, (playedCnt / totalCnt) * barW), 4, 2);
+      ctx.fillStyle = done;
+      ctx.fill();
+    }
+
+    // Game rows
+    let y = 108;
+    GAMES.forEach((g) => {
+      const isPlayed = has(g.bit, shareDay);
+      const sc = getScore(g.bit, shareDay);
+      const st = streak(g.bit);
+
+      drawRoundedRect(ctx, pad, y, W - pad * 2, 36, 9);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.strokeStyle = isPlayed ? (dark ? "rgba(76, 195, 138, 0.35)" : "rgba(47, 158, 98, 0.3)") : line;
+      ctx.stroke();
+
+      // Status circle
+      ctx.beginPath();
+      ctx.arc(pad + 18, y + 18, 6, 0, Math.PI * 2);
+      if (isPlayed) {
+        ctx.fillStyle = done;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = muted;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+
+      // Game name
+      ctx.fillStyle = isPlayed ? text : muted;
+      ctx.font = '500 14px "Geist", system-ui, -apple-system, sans-serif';
+      ctx.fillText(g.name, pad + 34, y + 23);
+
+      // Right side: score badge + streak
+      let rightX = W - pad - 10;
+      const badgeText = sc || (isPlayed ? "✓" : "—");
+      ctx.font = '600 12px "Geist Mono", monospace';
+      const bw = ctx.measureText(badgeText).width + 16;
+      drawRoundedRect(ctx, rightX - bw, y + 7, bw, 22, 6);
+      ctx.fillStyle = sc ? doneSoft : surface;
+      ctx.fill();
+      ctx.strokeStyle = sc ? done : line;
+      ctx.stroke();
+      ctx.fillStyle = sc ? done : (isPlayed ? done : muted);
+      ctx.fillText(badgeText, rightX - bw + 8, y + 22);
+      rightX -= bw + 8;
+
+      if (st > 1) {
+        const stText = `${st}d`;
+        ctx.fillStyle = muted;
+        ctx.font = '500 11px "Geist Mono", monospace';
+        const sw = ctx.measureText(stText).width;
+        ctx.fillText(stText, rightX - sw, y + 22);
+      }
+
+      y += 44;
+    });
+  } else if (singleGame) {
+    const isPlayed = has(singleGame.bit, shareDay);
+    const sc = getScore(singleGame.bit, shareDay);
+    const st = streak(singleGame.bit);
+
+    // Header
+    ctx.fillStyle = text;
+    ctx.font = '600 22px "Geist", system-ui, -apple-system, sans-serif';
+    ctx.fillText(singleGame.name, pad, 52);
+
+    ctx.fillStyle = muted;
+    ctx.font = '400 13px "Geist", system-ui, -apple-system, sans-serif';
+    ctx.fillText(dateStr, pad, 72);
+
+    if (st > 1) {
+      const stText = `${st}d streak`;
+      ctx.font = '500 12px "Geist Mono", monospace';
+      const sw = ctx.measureText(stText).width + 18;
+      drawRoundedRect(ctx, W - pad - sw, 36, sw, 26, 8);
+      ctx.fillStyle = doneSoft;
+      ctx.fill();
+      ctx.fillStyle = done;
+      ctx.fillText(stText, W - pad - sw + 9, 53);
+    }
+
+    // Main score display
+    const mainVal = sc || (isPlayed ? "Played ✓" : "Not played");
+    ctx.fillStyle = sc || isPlayed ? done : muted;
+    ctx.font = '600 36px "Geist Mono", monospace';
+    const mw = ctx.measureText(mainVal).width;
+    ctx.fillText(mainVal, (W - mw) / 2, 128);
+
+    // Optional board grid
+    if (Array.isArray(board) && board.length) {
+      const cols = board[0].length;
+      const tile = cols <= 5 ? 26 : 20;
+      const gap = 5;
+      const gridW = cols * tile + (cols - 1) * gap;
+      const startX = (W - gridW) / 2;
+      let rowY = 152;
+      board.forEach((row) => {
+        for (let c = 0; c < row.length; c++) {
+          drawRoundedRect(ctx, startX + c * (tile + gap), rowY, tile, tile, 5);
+          ctx.fillStyle = SHARE_TILE_COLORS[row[c]] || SHARE_TILE_COLORS.x;
+          ctx.fill();
+        }
+        rowY += tile + gap;
+      });
+    }
+  }
+
+  // Footer branding
+  ctx.fillStyle = muted;
+  ctx.font = '400 11px "Geist Mono", monospace';
+  const footLeft = currentUser ? `@${currentUser.username}` : "dailies";
+  ctx.fillText(footLeft, pad, H - 24);
+  const footRight = "dailies.okoloki.com";
+  const frw = ctx.measureText(footRight).width;
+  ctx.fillText(footRight, W - pad - frw, H - 24);
+}
+
+function buildShareText() {
+  const dateStr = fmtDay(shareDay, { month: "short", day: "numeric" });
+  if (shareMode === "all") {
+    const lines = [`Dailies · ${dateStr} (${countOn(shareDay)}/${GAMES.length})`];
+    GAMES.forEach((g) => {
+      const isPlayed = has(g.bit, shareDay);
+      const sc = getScore(g.bit, shareDay);
+      const mark = isPlayed ? "✅" : "⬜";
+      lines.push(`${mark} ${g.name}${sc ? `: ${sc}` : ""}`);
+    });
+    return lines.join("\n");
+  }
+  const g = GAMES.find((x) => String(x.bit) === shareMode) || GAMES[0];
+  if (!g) return "";
+  const sc = getScore(g.bit, shareDay);
+  const board = wordleBoards[shareDay]?.[g.bit];
+  const lines = [`${g.name} · ${dateStr}${sc ? ` · ${sc}` : ""}`];
+  if (Array.isArray(board) && board.length) {
+    lines.push("");
+    board.forEach((row) => {
+      lines.push(Array.from(row, (c) => SHARE_TILE_EMOJIS[c] || "⬛").join(""));
+    });
+  }
+  return lines.join("\n");
+}
+
+function renderShareFilter() {
+  const wrap = $("shareFilter");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "share-pill" + (shareMode === "all" ? " active" : "");
+  allBtn.textContent = "All games";
+  allBtn.onclick = () => { shareMode = "all"; renderShareFilter(); renderShareCardCanvas(); };
+  wrap.appendChild(allBtn);
+
+  GAMES.forEach((g) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "share-pill" + (shareMode === String(g.bit) ? " active" : "");
+    btn.textContent = g.name;
+    btn.onclick = () => { shareMode = String(g.bit); renderShareFilter(); renderShareCardCanvas(); };
+    wrap.appendChild(btn);
+  });
+}
+
+function openShareModal(mode = "all", day = today()) {
+  shareMode = mode;
+  shareDay = day;
+  $("shareSubtitle").textContent = day === today() ? `Today · ${fmtDay(day)}` : fmtDay(day);
+  $("shareFeedback").hidden = true;
+  renderShareFilter();
+  renderShareCardCanvas();
+  shareModal.showModal();
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
+}
+
+if ($("shareBtn")) {
+  $("shareBtn").addEventListener("click", () => openShareModal("all", today()));
+}
+if ($("scoreShareCard")) {
+  $("scoreShareCard").addEventListener("click", () => {
+    if (!currentScoreGame) return;
+    const g = currentScoreGame;
+    const d = currentScoreDay;
+    scoreModal.close();
+    openShareModal(String(g.bit), d);
+  });
+}
+if ($("closeShare")) {
+  $("closeShare").addEventListener("click", () => shareModal.close());
+}
+if (shareModal) {
+  shareModal.addEventListener("click", (e) => { if (e.target === shareModal) shareModal.close(); });
+}
+
+if ($("copyGraphicBtn")) {
+  $("copyGraphicBtn").addEventListener("click", async () => {
+    const canvas = $("shareCanvas");
+    if (NATIVE && typeof NATIVE.shareImage === "function") {
+      NATIVE.shareImage(canvas.toDataURL("image/png"), buildShareText());
+      showShareFeedback("Opened Android share sheet.");
+      return;
+    }
+    try {
+      const blob = await canvasToBlob(canvas);
+      if (blob && navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        showShareFeedback("Image copied to clipboard!");
+        return;
+      }
+    } catch {}
+    const ok = await copyClipboardText(buildShareText());
+    showShareFeedback(ok ? "Image copy unavailable — copied text instead." : "Use Save image or Share… instead.");
+  });
+}
+
+if ($("copyShareTextBtn")) {
+  $("copyShareTextBtn").addEventListener("click", async () => {
+    const ok = await copyClipboardText(buildShareText());
+    showShareFeedback(ok ? "Text copied to clipboard!" : "Could not copy text.");
+  });
+}
+
+if ($("nativeShareBtn")) {
+  $("nativeShareBtn").addEventListener("click", async () => {
+    const canvas = $("shareCanvas");
+    const text = buildShareText();
+    if (NATIVE && typeof NATIVE.shareImage === "function") {
+      NATIVE.shareImage(canvas.toDataURL("image/png"), text);
+      return;
+    }
+    try {
+      const blob = await canvasToBlob(canvas);
+      const file = blob ? new File([blob], "dailies.png", { type: "image/png" }) : null;
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Dailies", text });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title: "Dailies", text });
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+    const ok = await copyClipboardText(text);
+    showShareFeedback(ok ? "Copied share text to clipboard!" : "Sharing not supported in this browser.");
+  });
+}
+
+if ($("downloadGraphicBtn")) {
+  $("downloadGraphicBtn").addEventListener("click", () => {
+    const canvas = $("shareCanvas");
+    if (NATIVE && typeof NATIVE.shareImage === "function") {
+      NATIVE.shareImage(canvas.toDataURL("image/png"), buildShareText());
+      return;
+    }
+    const d = fromDayNum(shareDay);
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = `dailies-${stamp}.png`;
+    a.click();
+    showShareFeedback("Saved PNG image.");
+  });
+}
+
 /* ---------- glue ---------- */
 let activeTab = "today";
 

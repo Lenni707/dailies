@@ -9,12 +9,14 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -24,6 +26,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -151,6 +154,38 @@ class MainActivity : Activity() {
         fun copyClipboard(text: String) {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard.setPrimaryClip(ClipData.newPlainText("Dailies", text))
+        }
+
+        @JavascriptInterface
+        fun shareImage(dataUrl: String, caption: String) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val base64Part = dataUrl.substringAfter("base64,", "")
+                    if (base64Part.isBlank()) return@launch
+                    val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+                    val dir = File(cacheDir, "share").apply { mkdirs() }
+                    val file = File(dir, "dailies-share.png")
+                    file.writeBytes(bytes)
+                    val uri = FileProvider.getUriForFile(
+                        applicationContext,
+                        "${packageName}.fileprovider",
+                        file,
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        if (caption.isNotBlank()) putExtra(Intent.EXTRA_TEXT, caption)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runOnUiThread {
+                        try {
+                            startActivity(Intent.createChooser(intent, "Share Dailies card"))
+                        } catch (_: Exception) {
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
         }
 
         @JavascriptInterface
