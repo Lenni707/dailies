@@ -1285,8 +1285,8 @@ function decodeRoundEmojis(rows, gameName = "") {
   const items = emojis.map((emoji) => {
     if (isKrillion) {
       if (["🌟","💎","✨","⭐","👑","🟪","🟣"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[0] }; // One in a Krillion
-      if (["🏮","🦑","🐙","🐋","🐳","🟦","🔵"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[1] }; // Deep Cut
-      if (["🦈","🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[2] }; // Rare
+      if (["🏮","🦑","🐋","🐳","🟦","🔵"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[1] }; // Deep Cut
+      if (["🐙","🦈","🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[2] }; // Rare
       if (["🐟","🐠","🐡","🦐","🦀","🟨","🟡"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[3] }; // Schooler
       if (["🤡","🟧","🟠"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[4] }; // Too Clever
       if (["🫧","🌊","⬜","⚪"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[5] }; // Plankton
@@ -1384,7 +1384,7 @@ function parseSharedResult(game, input) {
     }
   }
 
-  // 0b. Krillion (pts, depth in meters, N/700, or derived from 7-emoji combo)
+  // 0b. Krillion (take score directly from pasted text: pts, N/700, depth m, labelled score, or standalone number)
   if (name === "krillion") {
     const kPts = withoutLinks.match(new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*(?:points?|pts\\.?)(?![\\w/])`, "i"));
     if (kPts) return { score: normalize(kPts[1]), board };
@@ -1396,12 +1396,14 @@ function parseSharedResult(game, input) {
     if (kDepth) return { score: normalize(kDepth[1]), board };
     const kLabel = withoutLinks.match(new RegExp(`\\b(?:score|depth|total)\\s*[:=·]\\s*(${scoreNumber})`, "i"));
     if (kLabel) return { score: normalize(kLabel[1]), board };
-    if (isEmojiSequenceBoard(board)) {
-      const dec = decodeRoundEmojis(board, "Krillion");
-      if (dec && dec.items.length >= 3) {
-        return { score: String(dec.estimatedPts), board };
+    for (const line of lines) {
+      const stripped = line.replace(/#\d+/g, "").trim();
+      const numOnly = stripped.match(new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})(?:$|[^\\w.,/-])`));
+      if (numOnly && !/krillion/i.test(stripped)) {
+        return { score: normalize(numOnly[1]), board };
       }
     }
+    return null;
   }
 
   // 1. Classic Wordle / Hardle / Worldle / Nerdle / Bandle / Kabloom / Phoodle / Tradle / etc. fraction header:
