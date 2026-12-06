@@ -1285,8 +1285,8 @@ function decodeRoundEmojis(rows, gameName = "") {
   const items = emojis.map((emoji) => {
     if (isKrillion) {
       if (["🌟","💎","✨","⭐","👑","🟪","🟣"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[0] }; // One in a Krillion
-      if (["🏮","🦑","🐋","🐳","🟦","🔵"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[1] }; // Deep Cut
-      if (["🐙","🦈","🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[2] }; // Rare
+      if (["🏮","🐙","🐋","🐳","🟦","🔵"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[1] }; // Deep Cut
+      if (["🦑","🦈","🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[2] }; // Rare
       if (["🐟","🐠","🐡","🦐","🦀","🟨","🟡"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[3] }; // Schooler
       if (["🤡","🟧","🟠"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[4] }; // Too Clever
       if (["🫧","🌊","⬜","⚪"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[5] }; // Plankton
