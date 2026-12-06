@@ -1255,12 +1255,13 @@ function extractRoundEmojis(text) {
 }
 
 const KRILLION_TIERS = [
-  { key: "krillion", label: "1 in a Krillion", color: "p", short: "🌟 1 in a Krillion" },
-  { key: "deep",     label: "Deep / Rare",     color: "b", short: "Deep / Rare" },
-  { key: "uncommon", label: "Uncommon",        color: "y", short: "Uncommon" },
-  { key: "clever",   label: "Too Clever",      color: "o", short: "🤡 Too Clever" },
-  { key: "common",   label: "Common",          color: "x", short: "Common" },
-  { key: "miss",     label: "Missed",          color: "r", short: "Missed" },
+  { key: "krillion", label: "One in a Krillion", pts: 100, color: "p", short: "🌟 One in a Krillion" },
+  { key: "deepcut",  label: "Deep Cut",          pts: 85,  color: "b", short: "Deep Cut" },
+  { key: "rare",     label: "Rare",              pts: 60,  color: "g", short: "Rare" },
+  { key: "schooler", label: "Schooler",          pts: 30,  color: "y", short: "Schooler" },
+  { key: "clever",   label: "Too Clever",        pts: 15,  color: "o", short: "🤡 Too Clever" },
+  { key: "plankton", label: "Plankton",          pts: 10,  color: "c", short: "🫧 Plankton" },
+  { key: "miss",     label: "Miss",              pts: 0,   color: "x", short: "Miss" },
 ];
 
 const FARFLUNG_TIERS = [
@@ -1283,13 +1284,13 @@ function decodeRoundEmojis(rows, gameName = "") {
 
   const items = emojis.map((emoji) => {
     if (isKrillion) {
-      if (["🌟","💎","✨","⭐","👑","🟪","🟣"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[0] };
-      if (!hasTopPurpleOrStar && ["🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[0] };
-      if (["🏮","🦑","🐙","🐋","🐳","🦈","🟦","🔵","🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[1] };
-      if (["🐟","🐠","🐡","🦐","🦀","🟨","🟡"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[2] };
-      if (["🤡","🟧","🟠"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[3] };
-      if (["🫧","🌊","⬜","⚪"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[4] };
-      return { emoji, tier: KRILLION_TIERS[5] };
+      if (["🌟","💎","✨","⭐","👑","🟪","🟣"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[0] }; // One in a Krillion
+      if (["🏮","🦑","🐙","🐋","🐳","🟦","🔵"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[1] }; // Deep Cut
+      if (["🦈","🟩","🟢"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[2] }; // Rare
+      if (["🐟","🐠","🐡","🦐","🦀","🟨","🟡"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[3] }; // Schooler
+      if (["🤡","🟧","🟠"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[4] }; // Too Clever
+      if (["🫧","🌊","⬜","⚪"].includes(emoji)) return { emoji, tier: KRILLION_TIERS[5] }; // Plankton
+      return { emoji, tier: KRILLION_TIERS[6] }; // Miss (⬛, ⚫, ❌, 🟥, 🔴)
     }
     if (isFarflung) {
       if (["🌟","💎","✨","⭐","🟪","🟣"].includes(emoji)) return { emoji, tier: FARFLUNG_TIERS[0] };
@@ -1304,11 +1305,16 @@ function decodeRoundEmojis(rows, gameName = "") {
   });
 
   const counts = {};
-  for (const it of items) counts[it.tier.key] = (counts[it.tier.key] || 0) + 1;
+  let estimatedPts = 0;
+  for (const it of items) {
+    counts[it.tier.key] = (counts[it.tier.key] || 0) + 1;
+    if (typeof it.tier.pts === "number") estimatedPts += it.tier.pts;
+  }
   return {
     emojis,
     items,
     counts,
+    estimatedPts,
     tiers: isKrillion ? KRILLION_TIERS : isFarflung ? FARFLUNG_TIERS : [],
     krillionHits: isKrillion ? (counts.krillion || 0) : 0,
   };
@@ -1375,6 +1381,26 @@ function parseSharedResult(game, input) {
     const ggFrac = withoutLinks.match(/\b([0-9])\s*\/\s*9\b/);
     if (ggFrac) {
       return { score: `${ggFrac[1]}/9`, board };
+    }
+  }
+
+  // 0b. Krillion (pts, depth in meters, N/700, or derived from 7-emoji combo)
+  if (name === "krillion") {
+    const kPts = withoutLinks.match(new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*(?:points?|pts\\.?)(?![\\w/])`, "i"));
+    if (kPts) return { score: normalize(kPts[1]), board };
+    const kFrac = withoutLinks.match(new RegExp(`(?:^|[^\\w#.,/-])(${scoreNumber})\\s*(?:/|out of)\\s*(${scoreNumber})(?![\\w.,/])`, "i"));
+    if (kFrac && +normalize(kFrac[2]) > 0 && +normalize(kFrac[1]) <= +normalize(kFrac[2])) {
+      return { score: `${normalize(kFrac[1])}/${normalize(kFrac[2])}`, board };
+    }
+    const kDepth = withoutLinks.match(new RegExp(`(?:depth\\s*[:=·]\\s*)?(${scoreNumber})\\s*m(?:et(?:er|re)s?)?\\b`, "i"));
+    if (kDepth) return { score: normalize(kDepth[1]), board };
+    const kLabel = withoutLinks.match(new RegExp(`\\b(?:score|depth|total)\\s*[:=·]\\s*(${scoreNumber})`, "i"));
+    if (kLabel) return { score: normalize(kLabel[1]), board };
+    if (isEmojiSequenceBoard(board)) {
+      const dec = decodeRoundEmojis(board, "Krillion");
+      if (dec && dec.items.length >= 3) {
+        return { score: String(dec.estimatedPts), board };
+      }
     }
   }
 
@@ -1491,7 +1517,7 @@ function parseSharedResult(game, input) {
   }
 
   // 8. Emoji-grid-only fallback (e.g. Hardle or any Wordle clone where only the grid or title + grid is copied)
-  if (board && board.length >= 1) {
+  if (board && !isEmojiSequenceBoard(board) && board.length >= 1) {
     const lastRow = board[board.length - 1];
     const allCorrect = /^g+$/.test(lastRow);
     const maxTries = Math.max(6, board.length);

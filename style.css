@@ -1012,6 +1012,7 @@ a.ghost[hidden] { display: none; }
 [data-result="o"] { --tile: #e07a32; }
 [data-result="r"] { --tile: #d64545; }
 [data-result="p"] { --tile: #9b59b6; }
+[data-result="c"] { --tile: #3aa7a3; }
 .wordle-board.compact {
   gap: 3px;
   margin: 4px 0 2px;
