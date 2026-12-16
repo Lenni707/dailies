@@ -15,7 +15,7 @@ class OpenGameActivity : Activity() {
         val bit = intent.data?.lastPathSegment?.toIntOrNull()
         val game = Games.load(this).firstOrNull { it.bit == bit }
         if (game != null) {
-            Store.set(this, game.bit, Store.today(), true)
+            Store.set(this, game.bit, Store.gameToday(game), true)
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(game.url)))
             } catch (_: Exception) {

@@ -1,19 +1,174 @@
 // Default games. Your own list (added/removed in the app) is saved separately and wins.
 // `bit` is a game's permanent slot in saved progress: never reuse or renumber one.
 const DEFAULT_GAMES = [
-  { bit: 0, name: "Wordle",    blurb: "Five letters, six tries",       url: "https://www.nytimes.com/games/wordle/index.html" },
-  { bit: 1, name: "Krillion",  blurb: "Rare answers score deeper",     url: "https://krillion.io" },
-  { bit: 2, name: "Farflung",  blurb: "Find the place from map clues", url: "https://farflung.game" },
-  { bit: 3, name: "Plain",     blurb: "Estimate the number",           url: "https://playplain.app" },
-  { bit: 4, name: "Chartered", blurb: "Pin the place, guess the year", url: "https://playchartered.com" },
+  { bit: 0, name: "Wordle",    blurb: "Five letters, six tries",       url: "https://www.nytimes.com/games/wordle/index.html", reset: "local" },
+  { bit: 1, name: "Krillion",  blurb: "Rare answers score deeper",     url: "https://krillion.io",                             reset: "America/New_York" },
+  { bit: 2, name: "Farflung",  blurb: "Find the place from map clues", url: "https://farflung.game",                           reset: "local" },
+  { bit: 3, name: "Plain",     blurb: "Estimate the number",           url: "https://playplain.app",                           reset: "America/New_York" },
+  { bit: 4, name: "Chartered", blurb: "Pin the place, guess the year", url: "https://playchartered.com",                       reset: "local" },
 ];
 const MAX_BITS = 30; // progress is a 31-bit mask per day
 
-/* ---------- dates ---------- */
-// Day number = days since 1970-01-01 in local time (DST-safe).
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url || ""; } };
+
+/* ---------- dates & per-game daily resets ---------- */
+// Day number = days since 1970-01-01 (DST-safe).
 const dayNum = (d = new Date()) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
 const fromDayNum = (n) => { const u = new Date(n * 864e5); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate()); };
 const today = () => dayNum();
+
+const RESET_OPTIONS = [
+  { value: "local",                  label: "Local midnight" },
+  { value: "UTC",                    label: "Midnight UTC" },
+  { value: "America/New_York",       label: "Midnight ET (New York)" },
+  { value: "America/New_York@03:00", label: "3:00 AM ET (New York)" },
+  { value: "America/Los_Angeles",    label: "Midnight PT (Los Angeles)" },
+  { value: "Europe/London",          label: "Midnight UK (London)" },
+  { value: "local@04:00",            label: "4:00 AM local" },
+];
+
+const _tzFormatters = new Map();
+function tzFormatter(tz) {
+  let f = _tzFormatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    _tzFormatters.set(tz, f);
+  }
+  return f;
+}
+
+function parseResetSpec(spec) {
+  const raw = (spec || "local").trim();
+  const [tzPart, hmPart] = raw.split("@");
+  const tz = tzPart || "local";
+  let hour = 0, min = 0;
+  if (hmPart) {
+    const [h, m] = hmPart.split(":").map(Number);
+    if (Number.isFinite(h)) hour = Math.max(0, Math.min(23, h));
+    if (Number.isFinite(m)) min = Math.max(0, Math.min(59, m));
+  }
+  return { tz, hour, min };
+}
+
+function resolveGameReset(game) {
+  if (!game) return "local";
+  if (typeof game.reset === "string" && game.reset.trim()) return game.reset.trim();
+  const normUrl = (u) => (u || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+  const gUrl = normUrl(game.url);
+  const gHost = hostOf(game.url || "").toLowerCase();
+  const gName = (game.name || "").trim().toLowerCase();
+  const sources = [
+    ...(Array.isArray(window.GAME_CATALOG) ? window.GAME_CATALOG : []),
+    ...DEFAULT_GAMES,
+  ];
+  // 1. Exact URL match
+  if (gUrl) {
+    for (const item of sources) {
+      if (item.reset && normUrl(item.url) === gUrl) return item.reset;
+    }
+  }
+  // 2. Exact game name match
+  if (gName) {
+    for (const item of sources) {
+      if (item.reset && (item.name || "").trim().toLowerCase() === gName) return item.reset;
+    }
+  }
+  // 3. Host match (skip shared multi-game domains like nytimes.com)
+  const sharedHosts = new Set(["nytimes.com", "gamefinity.io", "merriam-webster.com", "britannica.com", "vulture.com"]);
+  if (gHost && !sharedHosts.has(gHost)) {
+    for (const item of sources) {
+      if (item.reset && hostOf(item.url || "").toLowerCase() === gHost) return item.reset;
+    }
+  }
+  if (gHost === "jetish.com") return "America/New_York";
+  return "local";
+}
+
+function dayNumForReset(spec, now = new Date()) {
+  const { tz, hour: resetH, min: resetM } = parseResetSpec(spec);
+  let y, m, d, h, min;
+  if (tz === "local") {
+    y = now.getFullYear();
+    m = now.getMonth() + 1;
+    d = now.getDate();
+    h = now.getHours();
+    min = now.getMinutes();
+  } else {
+    try {
+      const parts = tzFormatter(tz).formatToParts(now);
+      const get = (t) => Number(parts.find((p) => p.type === t)?.value);
+      y = get("year");
+      m = get("month");
+      d = get("day");
+      h = get("hour") % 24;
+      min = get("minute");
+    } catch {
+      y = now.getFullYear();
+      m = now.getMonth() + 1;
+      d = now.getDate();
+      h = now.getHours();
+      min = now.getMinutes();
+    }
+  }
+  let dn = Math.round(Date.UTC(y, m - 1, d) / 864e5);
+  if (h * 60 + min < resetH * 60 + resetM) dn -= 1;
+  return dn;
+}
+
+function nextResetDate(spec, now = new Date()) {
+  const cur = dayNumForReset(spec, now);
+  let lo = now.getTime();
+  let hi = lo + 26 * 3600_000;
+  while (dayNumForReset(spec, new Date(hi)) === cur && hi - lo < 48 * 3600_000) {
+    hi += 3600_000;
+  }
+  for (let i = 0; i < 12; i++) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (dayNumForReset(spec, new Date(mid)) === cur) lo = mid;
+    else hi = mid;
+  }
+  return new Date(Math.round(hi / 60_000) * 60_000);
+}
+
+function formatResetLocalTime(spec, now = new Date()) {
+  return nextResetDate(spec, now).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function gameToday(game, now = new Date()) {
+  return dayNumForReset(resolveGameReset(game), now);
+}
+
+function gameTodayByBit(bit, now = new Date()) {
+  const g = typeof GAMES !== "undefined" ? GAMES.find((x) => x.bit === bit) : null;
+  return gameToday(g, now);
+}
+
+function maxGameToday(now = new Date()) {
+  let max = today();
+  if (typeof GAMES !== "undefined") {
+    for (const g of GAMES) {
+      const d = gameToday(g, now);
+      if (d > max) max = d;
+    }
+  }
+  return max;
+}
+
+function currentDaySignature(now = new Date()) {
+  const parts = [today()];
+  if (typeof GAMES !== "undefined") {
+    for (const g of GAMES) parts.push(`${g.bit}:${gameToday(g, now)}`);
+  }
+  return parts.join(",");
+}
 
 /* ---------- storage ----------
    days: Map<dayNum, bitmask of games played>
@@ -185,7 +340,7 @@ function saveScores() {
 
 let scores = loadScores();
 
-function getScore(bit, d = today()) {
+function getScore(bit, d = gameTodayByBit(bit)) {
   return (scores[d] && scores[d][bit]) || "";
 }
 
@@ -211,7 +366,7 @@ function setScore(bit, d, val, board = null) {
   render();
 }
 
-const has = (bit, d = today()) => !!((days.get(d) || 0) & (1 << bit));
+const has = (bit, d = gameTodayByBit(bit)) => !!((days.get(d) || 0) & (1 << bit));
 
 function set(bit, d, on) {
   const m = days.get(d) || 0;
@@ -220,17 +375,18 @@ function set(bit, d, on) {
   save(days);
   render();
 }
-const toggle = (bit, d = today()) => set(bit, d, !has(bit, d));
+const toggle = (bit, d = gameTodayByBit(bit)) => set(bit, d, !has(bit, d));
 
-function streak(bit) {
-  let d = today();
+function streak(bit, asOf = gameTodayByBit(bit)) {
+  let d = asOf;
   if (!has(bit, d)) d--; // not played yet today doesn't break it
   let n = 0;
   while (has(bit, d)) { n++; d--; }
   return n;
 }
 
-const gamesOnDay = (d) => GAMES.filter((g) => !g.addedDay || d >= g.addedDay || has(g.bit, d));
+const gamesOnDay = (d) =>
+  GAMES.filter((g) => (!g.addedDay || d >= g.addedDay || has(g.bit, d)) && (d <= gameToday(g) || has(g.bit, d)));
 const countOn = (d) => gamesOnDay(d).filter((g) => has(g.bit, d)).length;
 
 function backfillAddedDays() {
@@ -249,7 +405,7 @@ function backfillAddedDays() {
         if (earliest === null || d < earliest) earliest = d;
       }
     }
-    g.addedDay = earliest ?? today();
+    g.addedDay = earliest ?? gameToday(g);
     changed = true;
   }
   if (changed) saveGames();
@@ -273,12 +429,12 @@ function buildList() {
     li.querySelector(".key").textContent = i < 9 ? i + 1 : "";
     li.querySelector(".name").textContent = g.name;
     li.querySelector(".blurb").textContent = g.blurb || hostOf(g.url);
-    li.querySelector(".check").addEventListener("click", () => toggle(g.bit));
+    li.querySelector(".check").addEventListener("click", () => toggle(g.bit, gameToday(g)));
     const scorePill = li.querySelector(".score-pill");
     const onScoreClick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openScoreModal(g, today());
+      openScoreModal(g, gameToday(g));
     };
     scorePill.addEventListener("click", onScoreClick);
     scorePill.addEventListener("keydown", (e) => {
@@ -286,8 +442,9 @@ function buildList() {
     });
     a.addEventListener("click", (e) => {
       if (NATIVE) { e.preventDefault(); openGame(g); return; }
-      const was = has(g.bit);
-      set(g.bit, today(), true);
+      const gd = gameToday(g);
+      const was = has(g.bit, gd);
+      set(g.bit, gd, true);
       if (!was) toastPlayed(g);
     });
     list.appendChild(li);
@@ -296,21 +453,44 @@ function buildList() {
   $("empty").hidden = GAMES.length > 0;
 }
 
-const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
-
 function renderList() {
+  const now = new Date();
+  const localToday = today();
   let done = 0;
   for (const li of list.children) {
     const bit = +li.dataset.bit;
-    const d = has(bit);
+    const g = GAMES.find((x) => x.bit === bit);
+    const gd = gameToday(g, now);
+    const d = has(bit, gd);
     if (d) done++;
     li.classList.toggle("done", d);
     const chk = li.querySelector(".check");
     chk.setAttribute("aria-pressed", d);
     chk.title = chk.ariaLabel = d ? "Mark as not played" : "Mark as played";
-    const s = streak(bit);
+    const s = streak(bit, gd);
     li.querySelector(".streak").textContent = s > 1 ? `${s}d` : "";
-    const sc = getScore(bit, today());
+
+    let resetNote = li.querySelector(".reset-note");
+    if (!resetNote) {
+      resetNote = document.createElement("span");
+      resetNote.className = "reset-note";
+      li.querySelector(".text")?.appendChild(resetNote);
+    }
+    if (gd !== localToday) {
+      const spec = resolveGameReset(g);
+      const dayLabel = fmtDay(gd, { month: "short", day: "numeric" });
+      if (gd < localToday) {
+        resetNote.textContent = `Still ${dayLabel} · resets ${formatResetLocalTime(spec, now)}`;
+      } else {
+        resetNote.textContent = `${dayLabel} puzzle live`;
+      }
+      resetNote.hidden = false;
+    } else {
+      resetNote.textContent = "";
+      resetNote.hidden = true;
+    }
+
+    const sc = getScore(bit, gd);
     const scorePill = li.querySelector(".score-pill");
     if (sc) {
       scorePill.textContent = sc;
@@ -320,14 +500,14 @@ function renderList() {
     } else {
       scorePill.textContent = "+ score";
       scorePill.classList.remove("has-score");
-      scorePill.title = "Record score for today";
-      scorePill.setAttribute("aria-label", "Record score for today");
+      scorePill.title = gd === localToday ? "Record score for today" : `Record score for ${fmtDay(gd)}`;
+      scorePill.setAttribute("aria-label", gd === localToday ? "Record score for today" : `Record score for ${fmtDay(gd)}`);
     }
   }
   $("count").textContent = `${done}/${GAMES.length}`;
   $("fill").style.width = `${GAMES.length ? (done / GAMES.length) * 100 : 0}%`;
   $("next").disabled = done === GAMES.length;
-  $("date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  $("date").textContent = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
 
 /* ---------- score parsing & stats calculation ---------- */
@@ -441,7 +621,8 @@ const fmtDay = (n, opts = { weekday: "short", month: "short", day: "numeric" }) 
 const level = (c, total = GAMES.length) => (c === 0 ? 0 : Math.max(1, Math.round((c / Math.max(1, total)) * 5)));
 
 function renderCal() {
-  const t = today();
+  const t = maxGameToday();
+  const localToday = today();
   const dow = (fromDayNum(t).getDay() - weekStart + 7) % 7;
   const start = t - dow - (WEEKS - 1) * 7;
 
@@ -518,7 +699,7 @@ function renderCal() {
         cell.setAttribute("aria-label", `${fmtDay(n)}: ${selGame.name} ${sc ? "score " + sc : (on ? "played" : "not played")}`);
       }
 
-      if (n === t) cell.classList.add("today");
+      if (n === localToday) cell.classList.add("today");
       if (n === selected) cell.classList.add("sel");
       grid.appendChild(cell);
     }
@@ -540,7 +721,7 @@ function renderCal() {
   scroller.scrollLeft = keepScroll ?? scroller.scrollWidth;
 
   // selected day: edit what was played & scores
-  $("dayLabel").textContent = selected === t ? "Today" : fmtDay(selected);
+  $("dayLabel").textContent = selected === localToday ? "Today" : fmtDay(selected);
   const chips = $("chips");
   chips.innerHTML = "";
   const dayGames = gamesOnDay(selected);
@@ -575,8 +756,8 @@ function renderCal() {
     const moreBtn = document.createElement("button");
     moreBtn.type = "button";
     moreBtn.className = "cal-pill";
-    moreBtn.textContent = `+ ${GAMES.length - visibleGames.length} added later`;
-    moreBtn.title = "Show games added after this date";
+    moreBtn.textContent = `+ ${GAMES.length - visibleGames.length} more`;
+    moreBtn.title = "Show games not yet active on this date";
     moreBtn.onclick = () => { showAllChipsForDay = selected; renderCal(); };
     chips.appendChild(moreBtn);
   }
@@ -641,6 +822,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".cell")) hide
 /* toast with undo after opening a game */
 let toastTimer;
 function toastPlayed(g) {
+  const gd = gameToday(g);
   const el = $("toast");
   $("toastText").textContent = `${g.name} marked as played`;
   $("toastPaste").hidden = false;
@@ -649,14 +831,14 @@ function toastPlayed(g) {
   el.hidden = false;
   $("toastScore").onclick = () => {
     el.hidden = true;
-    openScoreModal(g, today());
+    openScoreModal(g, gd);
   };
   $("toastPaste").onclick = () => {
     $("toastScore").onclick();
     $("pasteScoreClipboard").click();
   };
   $("undo").onclick = () => {
-    set(g.bit, today(), false);
+    set(g.bit, gd, false);
     el.hidden = true;
   };
   clearTimeout(toastTimer);
@@ -682,7 +864,25 @@ function renderEditor() {
     const host = document.createElement("span");
     host.className = "blurb";
     host.textContent = hostOf(g.url);
-    text.append(name, host);
+
+    const resetSel = document.createElement("select");
+    resetSel.className = "edit-reset-select";
+    resetSel.setAttribute("aria-label", `${g.name} daily reset time`);
+    const currentReset = resolveGameReset(g);
+    const hasPreset = RESET_OPTIONS.some((o) => o.value === currentReset);
+    const opts = hasPreset ? RESET_OPTIONS : [...RESET_OPTIONS, { value: currentReset, label: currentReset }];
+    opts.forEach((o) => {
+      const opt = document.createElement("option");
+      opt.value = o.value;
+      opt.textContent = `Resets: ${o.label}`;
+      if (o.value === currentReset) opt.selected = true;
+      resetSel.appendChild(opt);
+    });
+    resetSel.onchange = () => {
+      g.reset = resetSel.value;
+      gamesChanged();
+    };
+    text.append(name, host, resetSel);
 
     const up = document.createElement("button");
     up.className = "icon";
@@ -722,7 +922,10 @@ $("addForm").addEventListener("submit", (e) => {
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;
   try { new URL(url); } catch { $("formNote").textContent = "That link doesn't look right."; return; }
   if (!name || cfg.next >= MAX_BITS) return;
-  GAMES.push({ bit: cfg.next++, name, url, blurb: f.blurb.value.trim(), addedDay: today() });
+  const reset = (f.reset && f.reset.value) ? f.reset.value : "local";
+  const newGame = { bit: cfg.next++, name, url, blurb: f.blurb.value.trim(), reset };
+  newGame.addedDay = gameToday(newGame);
+  GAMES.push(newGame);
   f.reset();
   gamesChanged();
   f.name.focus();
@@ -896,7 +1099,7 @@ function renderStatsSection() {
 
   if (kpiGrid) {
     const bestDateStr = st.bestScoreDay != null
-      ? (st.bestScoreDay === today()
+      ? (st.bestScoreDay === gameToday(st.game)
         ? "Today"
         : fmtDay(st.bestScoreDay, fromDayNum(st.bestScoreDay).getFullYear() === new Date().getFullYear()
           ? { month: "short", day: "numeric" }
@@ -975,7 +1178,7 @@ function renderStatsSection() {
       distCard.hidden = false;
       distChart.innerHTML = "";
       const maxCount = Math.max(1, ...Object.values(st.guessCounts));
-      const todayScore = getScore(st.game.bit, today());
+      const todayScore = getScore(st.game.bit, gameToday(st.game));
 
       ["1", "2", "3", "4", "5", "6", "X"].forEach((tryKey) => {
         const count = st.guessCounts[tryKey] || 0;
@@ -1011,7 +1214,7 @@ function renderScoreChart(st) {
   if (!wrap) return;
   wrap.innerHTML = "";
 
-  const t = today();
+  const t = Math.max(today(), gameToday(st.game));
   let entries = comparableScores(st.entries);
 
   if (statsChartRange === 14) {
@@ -1661,7 +1864,10 @@ function openScoreModal(game, day) {
   currentScoreGame = game;
   currentScoreDay = day;
   $("scoreTitle").textContent = `${game.name} score`;
-  $("scoreDate").textContent = day === today() ? `Today · ${fmtDay(day)}` : fmtDay(day);
+  const gd = gameToday(game);
+  $("scoreDate").textContent = day === gd
+    ? (day === today() ? `Today · ${fmtDay(day)}` : `Active puzzle · ${fmtDay(day)}`)
+    : fmtDay(day);
   const currentVal = getScore(game.bit, day);
   $("scoreInput").value = currentVal;
   $("shareInput").value = "";
@@ -1913,7 +2119,7 @@ function renderScoresLog() {
 
     const dateStr = document.createElement("span");
     dateStr.className = "score-row-date";
-    dateStr.textContent = item.day === today() ? `Today · ${fmtDay(item.day)}` : fmtDay(item.day);
+    dateStr.textContent = item.day === gameToday(item.game) ? `Today · ${fmtDay(item.day)}` : fmtDay(item.day);
 
     left.append(gameName, dateStr);
 
@@ -1938,7 +2144,9 @@ scoresLogModal.addEventListener("click", (e) => { if (e.target === scoresLogModa
 const shareModal = $("shareModal");
 let shareMode = "all"; // "all" or String(game.bit)
 let shareDay = today();
+let shareUseActiveDay = true;
 let shareFeedbackTimer = null;
+const shareDayFor = (g) => (shareUseActiveDay ? gameToday(g) : shareDay);
 
 const SHARE_TILE_COLORS = {
   g: "#538d4e",
@@ -1999,12 +2207,13 @@ function renderShareCardCanvas() {
   let singleGame = null;
   let board = null;
   if (shareMode === "all") {
-    const shareGames = gamesOnDay(shareDay);
+    const shareGames = shareUseActiveDay ? GAMES : gamesOnDay(shareDay);
     const rows = Math.max(1, shareGames.length);
     H = 128 + rows * 44 + 42;
   } else {
     singleGame = GAMES.find((g) => String(g.bit) === shareMode) || GAMES[0];
-    board = singleGame ? wordleBoards[shareDay]?.[singleGame.bit] : null;
+    const sd = singleGame ? shareDayFor(singleGame) : shareDay;
+    board = singleGame ? wordleBoards[sd]?.[singleGame.bit] : null;
     const boardH = Array.isArray(board) && board.length ? board.length * 32 + 24 : 0;
     H = 200 + boardH;
   }
@@ -2030,8 +2239,8 @@ function renderShareCardCanvas() {
   ctx.stroke();
 
   if (shareMode === "all") {
-    const shareGames = gamesOnDay(shareDay);
-    const playedCnt = shareGames.filter((g) => has(g.bit, shareDay)).length;
+    const shareGames = shareUseActiveDay ? GAMES : gamesOnDay(shareDay);
+    const playedCnt = shareGames.filter((g) => has(g.bit, shareDayFor(g))).length;
     const totalCnt = shareGames.length;
 
     // Header
@@ -2070,8 +2279,9 @@ function renderShareCardCanvas() {
     // Game rows
     let y = 108;
     shareGames.forEach((g) => {
-      const isPlayed = has(g.bit, shareDay);
-      const sc = getScore(g.bit, shareDay);
+      const sd = shareDayFor(g);
+      const isPlayed = has(g.bit, sd);
+      const sc = getScore(g.bit, sd);
       const st = streak(g.bit);
 
       drawRoundedRect(ctx, pad, y, W - pad * 2, 36, 9);
@@ -2123,8 +2333,9 @@ function renderShareCardCanvas() {
       y += 44;
     });
   } else if (singleGame) {
-    const isPlayed = has(singleGame.bit, shareDay);
-    const sc = getScore(singleGame.bit, shareDay);
+    const sd = shareDayFor(singleGame);
+    const isPlayed = has(singleGame.bit, sd);
+    const sc = getScore(singleGame.bit, sd);
     const st = streak(singleGame.bit);
 
     // Header
@@ -2186,12 +2397,13 @@ function renderShareCardCanvas() {
 function buildShareText() {
   const dateStr = fmtDay(shareDay, { month: "short", day: "numeric" });
   if (shareMode === "all") {
-    const shareGames = gamesOnDay(shareDay);
-    const playedCnt = shareGames.filter((g) => has(g.bit, shareDay)).length;
+    const shareGames = shareUseActiveDay ? GAMES : gamesOnDay(shareDay);
+    const playedCnt = shareGames.filter((g) => has(g.bit, shareDayFor(g))).length;
     const lines = [`Dailies · ${dateStr} (${playedCnt}/${shareGames.length})`];
     shareGames.forEach((g) => {
-      const isPlayed = has(g.bit, shareDay);
-      const sc = getScore(g.bit, shareDay);
+      const sd = shareDayFor(g);
+      const isPlayed = has(g.bit, sd);
+      const sc = getScore(g.bit, sd);
       const mark = isPlayed ? "✅" : "⬜";
       lines.push(`${mark} ${g.name}${sc ? `: ${sc}` : ""}`);
     });
@@ -2199,9 +2411,11 @@ function buildShareText() {
   }
   const g = GAMES.find((x) => String(x.bit) === shareMode) || GAMES[0];
   if (!g) return "";
-  const sc = getScore(g.bit, shareDay);
-  const board = wordleBoards[shareDay]?.[g.bit];
-  const lines = [`${g.name} · ${dateStr}${sc ? ` · ${sc}` : ""}`];
+  const sd = shareDayFor(g);
+  const sc = getScore(g.bit, sd);
+  const board = wordleBoards[sd]?.[g.bit];
+  const gDateStr = fmtDay(sd, { month: "short", day: "numeric" });
+  const lines = [`${g.name} · ${gDateStr}${sc ? ` · ${sc}` : ""}`];
   if (Array.isArray(board) && board.length) {
     lines.push("");
     board.forEach((row) => {
@@ -2233,10 +2447,11 @@ function renderShareFilter() {
   });
 }
 
-function openShareModal(mode = "all", day = today()) {
+function openShareModal(mode = "all", day = today(), useActiveDay = false) {
   shareMode = mode;
   shareDay = day;
-  $("shareSubtitle").textContent = day === today() ? `Today · ${fmtDay(day)}` : fmtDay(day);
+  shareUseActiveDay = useActiveDay;
+  $("shareSubtitle").textContent = useActiveDay || day === today() ? `Today · ${fmtDay(day)}` : fmtDay(day);
   $("shareFeedback").hidden = true;
   renderShareFilter();
   renderShareCardCanvas();
@@ -2248,7 +2463,7 @@ function canvasToBlob(canvas) {
 }
 
 if ($("shareBtn")) {
-  $("shareBtn").addEventListener("click", () => openShareModal("all", today()));
+  $("shareBtn").addEventListener("click", () => openShareModal("all", today(), true));
 }
 if ($("scoreShareCard")) {
   $("scoreShareCard").addEventListener("click", () => {
@@ -2351,13 +2566,14 @@ function render() {
 function openGame(g) {
   if (NATIVE) NATIVE.open(g.url);
   else window.open(g.url, "_blank", "noopener,noreferrer");
-  const was = has(g.bit);
-  set(g.bit, today(), true);
+  const gd = gameToday(g);
+  const was = has(g.bit, gd);
+  set(g.bit, gd, true);
   if (!was) toastPlayed(g);
 }
 
 $("next").addEventListener("click", () => {
-  const g = GAMES.find((g) => !has(g.bit));
+  const g = GAMES.find((g) => !has(g.bit, gameToday(g)));
   if (g) openGame(g);
 });
 
@@ -2370,16 +2586,20 @@ document.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "n") $("next").click();
 });
 
-// pick up changes from other tabs and roll over at midnight
+// pick up changes from other tabs and roll over whenever any game's reset boundary passes
 let lastDay = today();
+let lastDaySig = currentDaySignature();
 function refresh() {
   days = load();
   scores = loadScores();
   const fresh = loadGames();
   if (JSON.stringify(fresh) !== JSON.stringify(cfg)) { cfg = fresh; GAMES = cfg.games; buildList(); }
-  if (today() !== lastDay) {
-    if (selected === lastDay) selected = today();
-    lastDay = today();
+  const curToday = today();
+  const curSig = currentDaySignature();
+  if (curToday !== lastDay || curSig !== lastDaySig) {
+    if (selected === lastDay) selected = curToday;
+    lastDay = curToday;
+    lastDaySig = curSig;
   }
   render();
   if (typeof syncOnRefresh === "function") syncOnRefresh();
@@ -2688,9 +2908,9 @@ if ($("globalSmartPaste")) {
   $("globalSmartPaste").addEventListener("click", async () => {
     const text = await readClipboardText();
     if (!text.trim()) {
-      const target = GAMES.find((g) => !getScore(g.bit, today())) || GAMES[0];
+      const target = GAMES.find((g) => !getScore(g.bit, gameToday(g))) || GAMES[0];
       if (!target) { showToastMessage("Add a game first."); return; }
-      openScoreModal(target, today());
+      openScoreModal(target, gameToday(target));
       $("pastePanel").hidden = false;
       $("shareInput").focus();
       $("pasteStatus").textContent = "Paste your copied game result here.";
@@ -2698,7 +2918,7 @@ if ($("globalSmartPaste")) {
     }
     const detected = detectGameFromText(text, GAMES);
     if (detected) {
-      openScoreModal(detected, today());
+      openScoreModal(detected, gameToday(detected));
       $("pastePanel").hidden = false;
       $("shareInput").value = text;
       previewScoreImport(text);
@@ -2710,7 +2930,7 @@ if ($("globalSmartPaste")) {
       return r && !r.wrongGame && r.score;
     });
     if (fallback) {
-      openScoreModal(fallback, today());
+      openScoreModal(fallback, gameToday(fallback));
       $("pastePanel").hidden = false;
       $("shareInput").value = text;
       previewScoreImport(text);
@@ -2745,13 +2965,15 @@ function addCatalogGame(item) {
     showToastMessage(`Library full (max ${MAX_BITS} games).`);
     return;
   }
-  GAMES.push({
+  const added = {
     bit: cfg.next++,
     name: item.name,
     url: item.url,
     blurb: item.blurb || "",
-    addedDay: today(),
-  });
+    reset: item.reset || "local",
+  };
+  added.addedDay = gameToday(added);
+  GAMES.push(added);
   gamesChanged();
   renderBrowse();
   showToastMessage(`Added ${item.name} to your library`);
@@ -2971,8 +3193,9 @@ async function loadGroupScores() {
 
 function updateGroupDayNav() {
   const t = today();
+  const maxT = maxGameToday();
   $("groupDayLabel").textContent = groupViewDay === t ? "Today" : groupViewDay === t - 1 ? "Yesterday" : fmtDay(groupViewDay);
-  $("groupNextDay").disabled = groupViewDay >= t;
+  $("groupNextDay").disabled = groupViewDay >= maxT;
   $("groupTodayBtn").hidden = groupViewDay === t;
 }
 
@@ -3273,7 +3496,7 @@ if ($("groupPrevDay")) {
 }
 if ($("groupNextDay")) {
   $("groupNextDay").addEventListener("click", () => {
-    if (groupViewDay < today()) { groupViewDay++; loadGroupScores(); }
+    if (groupViewDay < maxGameToday()) { groupViewDay++; loadGroupScores(); }
   });
 }
 if ($("groupTodayBtn")) {

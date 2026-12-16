@@ -1,6 +1,7 @@
 {
-  "name": "Dailies",
+  "name": "Dailies — Daily Games Tracker",
   "short_name": "Dailies",
+  "description": "Play and track 40+ daily word, geography, trivia, and puzzle games in one hub with streaks, scores, stats, and friend groups.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

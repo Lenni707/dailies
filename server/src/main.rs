@@ -49,7 +49,9 @@ async fn no_stale_cache(req: Request, next: Next) -> Response {
         || path.ends_with(".html")
         || path.ends_with(".css")
         || path.ends_with(".js")
-        || path.ends_with(".webmanifest");
+        || path.ends_with(".webmanifest")
+        || path.ends_with(".xml")
+        || path.ends_with(".txt");
     if is_static_app {
         resp.headers_mut().insert(
             header::CACHE_CONTROL,

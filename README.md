@@ -10,7 +10,7 @@ Open **Stats** and choose a game to see its score trend and streaks. For Wordle,
 
 On a phone: Share → Add to Home Screen for an app icon.
 
-**Live:** https://lenni707.github.io/dailies/
+**Live:** https://dailies.okoloki.com/ (mirror: https://lenni707.github.io/dailies/)
 
 ## Android app
 

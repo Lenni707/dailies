@@ -3,7 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Dailies</title>
+  <title>Dailies — Daily Games Hub &amp; Tracker (Wordle, Trivia, Geography &amp; Puzzles)</title>
+  <meta name="description" content="Play and track all your daily games in one clean hub. Launch Wordle, Connections, Strands, Krillion, Farflung, GeoGrid, Globle, Travle, and 40+ daily puzzle, word, geography, and trivia games with streaks, score history, stats, and friend groups.">
+  <meta name="keywords" content="daily games, daily puzzle games, daily web games, daily games tracker, daily games hub, wordle tracker, daily word games, daily geography games, daily trivia games, game streak tracker, dailies">
+  <meta name="robots" content="index, follow">
+  <meta name="google-site-verification" content="Exd2oJr1yUAcNMJXUzuaOQ7Y_oE4lAbRhmClKPBGyWE">
+  <link rel="canonical" href="https://dailies.okoloki.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Dailies">
+  <meta property="og:title" content="Dailies — Daily Games Hub &amp; Tracker">
+  <meta property="og:description" content="One clean page for all your daily web games. Track streaks, scores, heatmaps, and friend groups across Wordle, Connections, Krillion, Farflung, GeoGrid, and 40+ daily puzzles.">
+  <meta property="og:url" content="https://dailies.okoloki.com/">
+  <meta property="og:image" content="https://dailies.okoloki.com/icons/icon-512.png">
+  <meta property="og:image:alt" content="Dailies — Daily Games Hub &amp; Tracker">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Dailies — Daily Games Hub &amp; Tracker">
+  <meta name="twitter:description" content="Play and track 40+ daily puzzle, word, geography, and trivia games in one place — with streaks, score stats, and friend groups.">
+  <meta name="twitter:image" content="https://dailies.okoloki.com/icons/icon-512.png">
   <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -16,7 +32,41 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "Dailies",
+        "alternateName": "Dailies Daily Games Tracker",
+        "url": "https://dailies.okoloki.com/"
+      },
+      {
+        "@type": "WebApplication",
+        "name": "Dailies",
+        "url": "https://dailies.okoloki.com/",
+        "description": "Free daily games hub and streak tracker for Wordle, Connections, Strands, Krillion, Farflung, Chartered, GeoGrid, Globle, Travle, TimeGuessr, and 40+ daily web puzzle games.",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Web, Android",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "One-click launcher for 40+ daily word, geography, trivia, logic, and pop culture games",
+          "Per-game reset sync across local midnight, UTC, Eastern Time, and Pacific Time",
+          "Daily streak tracking, yearly calendar heatmaps, and score trend statistics",
+          "Smart paste automatic score detection and shareable result cards",
+          "Friend groups for comparing daily puzzle scores",
+          "Cross-device account sync and Android app with home-screen widgets"
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <main>
@@ -38,7 +88,43 @@
     </nav>
 
     <div class="tab-panel" id="tabToday" data-panel="today">
-    <ol class="games" id="games"></ol>
+    <ol class="games" id="games">
+      <li class="game">
+        <button class="check" aria-label="Mark Wordle as played"></button>
+        <a class="open" href="https://www.nytimes.com/games/wordle/index.html" target="_blank" rel="noopener noreferrer">
+          <span class="key">1</span>
+          <span class="text"><span class="name">Wordle</span><span class="blurb">Five letters, six tries</span></span>
+        </a>
+      </li>
+      <li class="game">
+        <button class="check" aria-label="Mark Krillion as played"></button>
+        <a class="open" href="https://krillion.io" target="_blank" rel="noopener noreferrer">
+          <span class="key">2</span>
+          <span class="text"><span class="name">Krillion</span><span class="blurb">Rare answers score deeper</span></span>
+        </a>
+      </li>
+      <li class="game">
+        <button class="check" aria-label="Mark Farflung as played"></button>
+        <a class="open" href="https://farflung.game" target="_blank" rel="noopener noreferrer">
+          <span class="key">3</span>
+          <span class="text"><span class="name">Farflung</span><span class="blurb">Find the place from map clues</span></span>
+        </a>
+      </li>
+      <li class="game">
+        <button class="check" aria-label="Mark Plain as played"></button>
+        <a class="open" href="https://playplain.app" target="_blank" rel="noopener noreferrer">
+          <span class="key">4</span>
+          <span class="text"><span class="name">Plain</span><span class="blurb">Estimate the number</span></span>
+        </a>
+      </li>
+      <li class="game">
+        <button class="check" aria-label="Mark Chartered as played"></button>
+        <a class="open" href="https://playchartered.com" target="_blank" rel="noopener noreferrer">
+          <span class="key">5</span>
+          <span class="text"><span class="name">Chartered</span><span class="blurb">Pin the place, guess the year</span></span>
+        </a>
+      </li>
+    </ol>
     <div class="empty" id="empty" hidden>
       <p>No games yet.</p>
       <div class="empty-actions">
@@ -58,7 +144,7 @@
         <a class="ghost account-btn" id="accountBtn" href="account.html"><span class="sync-dot" id="syncDot" hidden></span><span id="accountBtnLabel">Account</span></a>
       </div>
       <a class="ghost" id="android" hidden href="https://github.com/Lenni707/dailies/releases/download/android/dailies.apk">Android app</a>
-      <span class="hint">Keys <kbd>1</kbd>–<kbd id="maxkey">5</kbd> open a game · resets at midnight</span>
+      <span class="hint">Keys <kbd>1</kbd>–<kbd id="maxkey">5</kbd> open a game · synced to each game’s reset</span>
     </footer>
 
     <section class="cal" aria-label="History">
@@ -128,6 +214,22 @@
         </div>
         <div id="wordleStatsBoard"></div>
       </div>
+    </section>
+
+    <section class="seo-about" aria-label="About Dailies">
+      <h2>All Your Daily Games in One Place</h2>
+      <p>
+        <strong>Dailies</strong> is a fast, minimalist hub and tracker for your favorite <strong>daily games</strong> and daily web puzzles. Open each game in one click, automatically check it off when played, keep your daily streaks alive, and sync each game to its actual reset schedule (local midnight, UTC, Eastern Time, or Pacific Time).
+      </p>
+      <p>
+        Use <strong>Smart paste</strong> to import copied scores and Wordle boards, explore yearly calendar heatmaps and score trends, generate clean share cards, and compare daily results with friends in private groups. Free to use on web and Android with home-screen widgets.
+      </p>
+      <dl class="seo-cats">
+        <div><dt>Daily Word Games</dt><dd>Wordle, Connections, Strands, Quordle, Octordle, Dordle, Hardle, Waffle, Contexto, Semantle, Spelling Bee, Letter Boxed, Phoodle, Chainle</dd></div>
+        <div><dt>Daily Geography Games</dt><dd>Farflung, GeoGrid, Worldle, Globle, Globle Capitals, Travle, TimeGuessr, Tradle, Flagdle, Flagle</dd></div>
+        <div><dt>Daily Trivia &amp; History Games</dt><dd>Krillion, Plain, Chartered, Chronophoto, Catfishing, Factle, Uncommet, Cosmillion, Stranded, Clueffy, Kabloom, Peakle</dd></div>
+        <div><dt>Daily Logic &amp; Pop Culture</dt><dd>Nerdle, NYT Mini Crossword, Murdle, Costcodle, Framed, Bandle, Box Office, Cinematrix — plus any custom daily game link</dd></div>
+      </dl>
     </section>
     </div>
 
@@ -240,6 +342,15 @@
         <input name="name" placeholder="Name" required maxlength="40">
         <input name="url" placeholder="Link, e.g. nytimes.com/games/connections" required inputmode="url" maxlength="300">
         <input name="blurb" placeholder="Short description (optional)" maxlength="60">
+        <select name="reset" aria-label="Daily reset time">
+          <option value="local">Resets: Local midnight</option>
+          <option value="UTC">Resets: Midnight UTC</option>
+          <option value="America/New_York">Resets: Midnight ET (New York)</option>
+          <option value="America/New_York@03:00">Resets: 3:00 AM ET (New York)</option>
+          <option value="America/Los_Angeles">Resets: Midnight PT (Los Angeles)</option>
+          <option value="Europe/London">Resets: Midnight UK (London)</option>
+          <option value="local@04:00">Resets: 4:00 AM local</option>
+        </select>
         <div class="form-row">
           <span class="note" id="formNote"></span>
           <button class="primary" type="submit">Add</button>
@@ -354,6 +465,7 @@
         <span class="text">
           <span class="name"></span>
           <span class="blurb"></span>
+          <span class="reset-note" hidden></span>
         </span>
         <span class="score-pill" role="button" tabindex="0" title="Record score"></span>
         <span class="streak"></span>
@@ -362,7 +474,7 @@
     </li>
   </template>
 
-  <script src="catalog.js?v=7"></script>
-  <script src="app.js?v=10"></script>
+  <script src="catalog.js?v=8"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

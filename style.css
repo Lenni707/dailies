@@ -718,7 +718,8 @@ a.ghost[hidden] { display: none; }
 
 .add-form { display: grid; gap: 8px; }
 .add-form h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 2px; }
-.add-form input {
+.add-form input,
+.add-form select {
   font: inherit;
   font-size: 14px;
   color: var(--text);
@@ -728,8 +729,28 @@ a.ghost[hidden] { display: none; }
   padding: 9px 12px;
   outline: none;
 }
-.add-form input:focus { border-color: var(--muted); }
+.add-form input:focus,
+.add-form select:focus { border-color: var(--muted); }
 .add-form input::placeholder { color: var(--muted); }
+.edit-reset-select {
+  margin-top: 5px;
+  align-self: flex-start;
+  max-width: 100%;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+.edit-reset-select:hover,
+.edit-reset-select:focus {
+  color: var(--text);
+  border-color: var(--muted);
+  outline: none;
+}
 .form-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .note { font-size: 12px; color: var(--muted); }
 .primary {
@@ -1692,4 +1713,58 @@ a.group-game-name:hover {
   width: 0;
   background: var(--done);
   transition: width .15s ease;
+}
+
+/* ---------- per-game reset hint ---------- */
+.reset-note {
+  margin-top: 2px;
+  font: 500 11px/1.3 "Geist Mono", monospace;
+  color: var(--muted);
+  opacity: 0.85;
+}
+.reset-note[hidden] { display: none; }
+
+/* ---------- subtle about / SEO section ---------- */
+.seo-about {
+  margin-top: 56px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.seo-about h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+  letter-spacing: -0.01em;
+}
+.seo-about p + p {
+  margin-top: 8px;
+}
+.seo-about strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.seo-cats {
+  margin-top: 14px;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.seo-cats dt {
+  display: inline;
+  font-weight: 500;
+  color: var(--text);
+}
+.seo-cats dt::after {
+  content: ": ";
+}
+.seo-cats dd {
+  display: inline;
+  margin: 0;
+}
+html.native .seo-about {
+  display: none;
 }

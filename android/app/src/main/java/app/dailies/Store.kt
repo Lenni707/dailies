@@ -6,6 +6,8 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * Progress = map of day number (days since 1970-01-01, local date) to a bitmask of games played.
@@ -20,6 +22,28 @@ object Store {
     private const val KEEP_DAYS = 400L
 
     fun today(): Long = LocalDate.now().toEpochDay()
+
+    fun gameToday(game: Game): Long {
+        val spec = game.resolvedReset()
+        val parts = spec.split("@", limit = 2)
+        val tzPart = parts[0].ifBlank { "local" }
+        var resetH = 0
+        var resetM = 0
+        if (parts.size == 2) {
+            val hm = parts[1].split(":")
+            resetH = hm.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 0
+            resetM = hm.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+        }
+        val zone = if (tzPart == "local") {
+            ZoneId.systemDefault()
+        } else {
+            try { ZoneId.of(tzPart) } catch (_: Exception) { ZoneId.systemDefault() }
+        }
+        val zdt = ZonedDateTime.now(zone)
+        var dn = zdt.toLocalDate().toEpochDay()
+        if (zdt.hour * 60 + zdt.minute < resetH * 60 + resetM) dn -= 1L
+        return dn
+    }
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -91,7 +115,16 @@ object Store {
         }
     }
 
-    fun todayScores(ctx: Context): Map<Int, String> = scoresForDay(ctx, today())
+    fun todayScores(ctx: Context, games: List<Game> = Games.load(ctx)): Map<Int, String> {
+        val out = HashMap<Int, String>()
+        val cache = HashMap<Long, Map<Int, String>>()
+        for (g in games) {
+            val d = gameToday(g)
+            val dayMap = cache.getOrPut(d) { scoresForDay(ctx, d) }
+            dayMap[g.bit]?.let { out[g.bit] = it }
+        }
+        return out
+    }
 
     fun scoresForDay(ctx: Context, day: Long): Map<Int, String> {
         val raw = rawScores(ctx)
@@ -118,8 +151,13 @@ object Store {
     fun has(days: Map<Long, Int>, bit: Int, day: Long = today()) =
         ((days[day] ?: 0) and (1 shl bit)) != 0
 
+    fun hasActive(days: Map<Long, Int>, game: Game) = has(days, game.bit, gameToday(game))
+
     fun gamesOnDay(days: Map<Long, Int>, games: List<Game>, day: Long = today()): List<Game> =
-        games.filter { g -> g.addedDay == null || day >= g.addedDay || has(days, g.bit, day) }
+        games.filter { g -> (g.addedDay == null || day >= g.addedDay || has(days, g.bit, day)) && (day <= gameToday(g) || has(days, g.bit, day)) }
+
+    fun countActive(days: Map<Long, Int>, games: List<Game>) =
+        games.count { hasActive(days, it) }
 
     fun count(days: Map<Long, Int>, games: List<Game>, day: Long = today()) =
         gamesOnDay(days, games, day).count { has(days, it.bit, day) }

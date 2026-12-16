@@ -66,7 +66,8 @@ class DailiesWidget : GlanceAppWidget() {
             // Reading this version is what makes Glance recompose when progress changes;
             // without a state read it skips recomposition and the widget stays stale.
             currentState(Version)
-            Content(Store.load(context), Games.load(context), Store.todayScores(context))
+            val games = Games.load(context)
+            Content(Store.load(context), games, Store.todayScores(context, games))
         }
     }
 }
@@ -107,7 +108,9 @@ val BitKey = ActionParameters.Key<Int>("bit")
 class ToggleAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val bit = parameters[BitKey] ?: return
-        Store.toggle(context, bit)
+        val game = Games.load(context).firstOrNull { it.bit == bit }
+        val day = if (game != null) Store.gameToday(game) else Store.today()
+        Store.toggle(context, bit, day)
         refreshWidgets(context)
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
@@ -181,14 +184,14 @@ private fun Today(days: Map<Long, Int>, games: List<Game>, w: Dp, h: Dp) {
         Row(GlanceModifier.fillMaxWidth().height(titleH).clickable(openApp), verticalAlignment = Alignment.CenterVertically) {
             Text("Dailies", style = style(12, Fg, FontWeight.Medium))
             Spacer(GlanceModifier.defaultWeight())
-            Text("${Store.count(days, games)}/${games.size}", style = style(11, Muted, mono = true))
+            Text("${Store.countActive(days, games)}/${games.size}", style = style(11, Muted, mono = true))
         }
         Spacer(GlanceModifier.height(spacer))
         Row(GlanceModifier.fillMaxWidth()) {
             shown.forEachIndexed { i, g ->
                 // first square sits flush with the title; the gap goes after each square
                 Box(GlanceModifier.width(slot).height(tile).padding(end = if (i < shown.size - 1) gap else 0.dp)) {
-                    Square(g, Store.has(days, g.bit), tile, GlanceModifier.clickable(openGame(g)))
+                    Square(g, Store.hasActive(days, g), tile, GlanceModifier.clickable(openGame(g)))
                 }
             }
         }
@@ -198,8 +201,8 @@ private fun Today(days: Map<Long, Int>, games: List<Game>, w: Dp, h: Dp) {
 /** 2×2: how today is going and a button for the next game. */
 @Composable
 private fun UpNext(days: Map<Long, Int>, games: List<Game>) {
-    val done = Store.count(days, games)
-    val next = games.firstOrNull { !Store.has(days, it.bit) }
+    val done = Store.countActive(days, games)
+    val next = games.firstOrNull { !Store.hasActive(days, it) }
     Column(GlanceModifier.fillMaxSize()) {
         Column(GlanceModifier.fillMaxWidth().defaultWeight().clickable(openApp)) {
             Text("Today", style = style(12, Muted))
@@ -222,7 +225,7 @@ private fun UpNext(days: Map<Long, Int>, games: List<Game>) {
 /** 4×2: today's count and streak on the left, Monday–Sunday on the right. */
 @Composable
 private fun ThisWeek(days: Map<Long, Int>, games: List<Game>) {
-    val done = Store.count(days, games)
+    val done = Store.countActive(days, games)
     val streak = Store.fullStreak(days, games)
     Row(GlanceModifier.fillMaxSize().clickable(openApp), verticalAlignment = Alignment.CenterVertically) {
         Column(GlanceModifier.defaultWeight()) {
@@ -242,12 +245,12 @@ private fun Overview(days: Map<Long, Int>, games: List<Game>, scores: Map<Int, S
         Row(GlanceModifier.fillMaxWidth().clickable(openApp), verticalAlignment = Alignment.CenterVertically) {
             Text("Today", style = style(15, weight = FontWeight.Medium))
             Spacer(GlanceModifier.defaultWeight())
-            Text("${Store.count(days, games)}/${games.size}", style = style(13, Muted, mono = true))
+            Text("${Store.countActive(days, games)}/${games.size}", style = style(13, Muted, mono = true))
         }
         Spacer(GlanceModifier.height(8.dp))
         Column(GlanceModifier.fillMaxWidth()) {
             shown.forEach { g ->
-                val on = Store.has(days, g.bit)
+                val on = Store.hasActive(days, g)
                 val score = scores[g.bit]
                 Row(
                     GlanceModifier.fillMaxWidth().height(34.dp).clickable(openGame(g)),
